@@ -1,12 +1,12 @@
-#ifndef NDEBUG
 #include "pyconfig.h"
-#ifndef Py_DEBUG
+#undef _Py_TAIL_CALL_INTERP
+#if !defined(NDEBUG) && !defined(Py_DEBUG)
 #define NDEBUG
-#endif
 #endif
 #define Py_BUILD_CORE 1
 #define Py_BUILD_CORE_MODULE 1
 #include "../Python/ceval.h"
+#undef _Py_TIER2
 #include "../Python/ceval_macros.h"
 
 #undef TARGET
@@ -22,7 +22,6 @@
 #undef IS_JIT_TRACING
 #undef STOP_TRACING
 #undef ENABLE_SPECIALIZATION
-#undef _Py_TAIL_CALL_INTERP
 
 #define _Py_TAIL_CALL_INTERP 1
 #define ENABLE_SPECIALIZATION 0

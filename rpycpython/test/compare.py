@@ -7,21 +7,23 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 import warnings
+from test import support
+from test.libregrtest.findtests import findtests
 
 EAGER = 'threshold=30,function_threshold=40,trace_eagerness=5'
-MODES = {'host': None, 'guest': ('', 0), 'eager': (EAGER, 0), 'declines': ('', 1)}
+MODES = {'host': None, 'guest': '', 'eager': EAGER}
 
 
 def run_module(mode, name):
     warnings.simplefilter('ignore')
+    support.use_resources = {}
     if MODES[mode] is not None:
         import rpycpython
-        params, level = MODES[mode]
-        if params:
-            rpycpython.set_param(params)
-        rpycpython.check(level)
+        if MODES[mode]:
+            rpycpython.set_param(MODES[mode])
         rpycpython.enable(True)
     suite = unittest.defaultTestLoader.loadTestsFromModule(importlib.import_module('test.' + name))
     result = unittest.TextTestRunner(stream=io.StringIO(), verbosity=0).run(suite)
@@ -33,8 +35,12 @@ def run_module(mode, name):
 
 
 def run_child(mode, name):
-    command = [sys.executable, '-W', 'ignore', __file__, '--run', mode, name]
-    child = subprocess.run(command, capture_output=True, stdin=subprocess.DEVNULL)
+    command = [sys.executable, '-W', 'ignore', os.path.abspath(__file__), '--run', mode, name]
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as place:
+        try:
+            child = subprocess.run(command, capture_output=True, stdin=subprocess.DEVNULL, cwd=place, timeout=1200)
+        except subprocess.TimeoutExpired:
+            return None
     lines = [line for line in child.stdout.splitlines() if line.startswith(b'[')]
     return json.loads(lines[-1]) if child.returncode == 0 and lines else None
 
@@ -44,6 +50,7 @@ def compare(name, modes):
 
 
 def main(jobs, modes, names):
+    names = names or findtests()
     modes = ['host'] + modes.split(',')
     total = collections.Counter()
     crashed = 0
@@ -59,7 +66,7 @@ def main(jobs, modes, names):
                 total.update(stats)
                 total.update({mode + ' tests': ran, mode + ' failures': len(set(failed) - set(host[1]))})
                 new = sorted(set(failed) - set(host[1]))
-                print(name, mode, 'tests', ran, 'of', host[0], 'violations', stats['violations'], 'only in the guest', len(new), *new, flush=True)
+                print(name, mode, 'tests', ran, 'of', host[0], 'violations', stats.get('violations', 0), 'only in the guest', len(new), *new, flush=True)
     counts = {name: count for name, count in total.items() if name.isupper()}
     print({name: count for name, count in total.items() if name not in counts}, 'crashed', crashed)
     if counts:

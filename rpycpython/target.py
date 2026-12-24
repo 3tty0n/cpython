@@ -1,84 +1,34 @@
 import sys
 
 import py
+from rpython.config.config import BoolOption, OptionDescription, StrOption, to_optparse
+
 sys.path.insert(0, str(py.path.local(__file__).dirpath().dirpath()))
 
-from rpython.rlib import jit
-from rpython.rlib.entrypoint import entrypoint_lowlevel
-from rpython.rlib.hoststubs import Envelope
-from rpython.rtyper.lltypesystem import rffi
-
-from rpycpython.check import check
-from rpycpython.codes import Code, codes
-from rpycpython.described.function_calls import activation_of
-from rpycpython.described.name_resolution import changed
-from rpycpython.groups import describe
-from rpycpython.held import Fresh, Ref
-from rpycpython.host import stubs
-from rpycpython.interp import interpret
-from rpycpython.numbers import known
+take_options = True
 
 
-def adopt(address, text, length):
-    return codes.adopt(Code(address, rffi.charpsize2str(text, length)))
+def get_additional_config_options():
+    return OptionDescription('guest', 'The guest', [
+        StrOption('host', 'the python that is built upon', cmdline='--host'),
+        StrOption('described', 'groups of instructions described in RPython: all, none, or names with commas', default='all',
+                  cmdline='--described'),
+        BoolOption('borrow', 'take a local variable without a count where the compiler of the host allows it', default=True,
+                   cmdline='--borrow'),
+        BoolOption('check', 'use the descriptions outside of traces too and report a declined one that changed something',
+                   default=False, cmdline='--check'),
+        BoolOption('count', 'count the instructions that the bodies of the host execute', default=False, cmdline='--count')])
 
 
-def drop(index):
-    codes.drop(index)
+def parser(config):
+    return to_optparse(config, useoptions=['guest.*'], parserkwargs={'usage': 'target.py [options]'})
 
 
-def evaluate(index, frame, tstate, next_instr):
-    code = codes.all[index]
-    known.fill()
-    held = activation_of(frame, code)
-    held.sync()
-    result = interpret(code, tstate, (next_instr - code.start) >> 1, held)
-    if result is None:
-        return 0
-    if isinstance(result, Ref):
-        return result.word
-    assert isinstance(result, Fresh)
-    return result.box(1)
-
-
-def set_groups(text):
-    describe(rffi.charp2str(text))
-
-
-def set_check(level):
-    check.set(level)
-
-
-def set_param(text):
-    jit.set_user_param(None, rffi.charp2str(text))
-    return 0
-
-
-def nothing(e):
-    pass
-
-
-failure = Envelope(report=nothing, failed=1)
-installs = [
-    stubs.callback('adopt', 'long code, str text, long length', 'long')(adopt),
-    stubs.callback('drop', 'long code', 'void')(drop),
-    stubs.callback('evaluate', 'long code, long frame, long tstate, long next_instr', 'long',
-                   calls_host=True)(evaluate, failure),
-    stubs.callback('changed', 'long scope, long name', 'void')(changed),
-    stubs.callback('describe', 'str text', 'void')(set_groups),
-    stubs.callback('check', 'long level', 'void')(set_check),
-    stubs.callback('set_param', 'str text', 'long')(set_param, failure)]
-
-
-@entrypoint_lowlevel('main', [], c_name='guest_start')
-def start():
-    for install in installs:
-        install()
-
-
-def entry_point(argv):
-    return 0
+def print_help(config):
+    parser(config).print_help()
 
 
 def target(driver, args):
+    parser(driver.config).parse_args(args)
+    from rpycpython.entry import entry_point
     return entry_point, None

@@ -27,8 +27,6 @@ def leaf(name, args, result=lltype.Signed):
     return functions('guest_' + name, args, result, random_effects_on_gcobjs=False, host_collects=False)
 
 
-box_int = leaf('box_int', [lltype.Signed, lltype.Signed])
-box_float = leaf('box_float', [lltype.Float, lltype.Signed])
 deallocate = leaf('deallocate', [lltype.Signed], lltype.Void)
 add_total = leaf('add_total', [lltype.Signed], lltype.Void)
 retain_counted = leaf('retain_counted', [lltype.Signed], lltype.Void)
@@ -38,9 +36,9 @@ known_word = leaf('known_word', [lltype.Signed])
 
 class Known(object):
     _immutable_fields_ = ['int_type?', 'float_type?', 'true?', 'false?', 'none?', 'function_type?', 'list_type?', 'tuple_type?',
-                          'text_type?', 'range_type?', 'type_type?', 'method_type?']
+                          'text_type?', 'range_type?', 'type_type?', 'method_type?', 'tracing?']
     int_type = float_type = true = false = none = 0
-    function_type = list_type = tuple_type = text_type = range_type = type_type = method_type = 0
+    function_type = list_type = tuple_type = text_type = range_type = type_type = method_type = tracing = 0
 
     def fill(self):
         if self.true != 0:
@@ -49,10 +47,23 @@ class Known(object):
         self.true, self.false, self.none = known_word(2), known_word(3), known_word(4)
         self.function_type, self.list_type, self.tuple_type = known_word(5), known_word(6), known_word(7)
         self.text_type, self.range_type = known_word(8), known_word(9)
-        self.type_type, self.method_type = known_word(10), known_word(11)
+        self.type_type, self.method_type, self.tracing = known_word(10), known_word(11), known_word(12)
 
 
 known = Known()
+
+
+def allocation(name, args):
+    unseen = leaf(name, args)
+    seen = functions('guest_' + name, args, lltype.Signed, raises=False)
+
+    def allocate(*args):
+        return seen(*args) if load_int(known.tracing, 0) else unseen(*args)
+    return allocate
+
+
+box_int = allocation('box_int', [lltype.Signed, lltype.Signed])
+box_float = allocation('box_float', [lltype.Float, lltype.Signed])
 
 
 class Int(Fresh):

@@ -1,4 +1,11 @@
 #include "bodies.h"
+#include "pycore_debug_offsets.h"
+
+#ifdef Py_DEBUG
+#define ABIFLAGS "d"
+#else
+#define ABIFLAGS ""
+#endif
 
 extern int rpython_startup_code(void);
 extern void guest_start(void);
@@ -8,8 +15,6 @@ extern long (*guest_evaluate)(long code, long frame, long tstate, long next_inst
 extern long (*guest_set_param)(const char *text);
 enum {NOT_STARTED = 1};
 extern void (*guest_changed)(long scope, long name);
-extern void (*guest_describe)(const char *text);
-extern void (*guest_check)(long level);
 
 static unsigned long owner_thread;
 static Py_ssize_t extra_index;
@@ -131,7 +136,7 @@ guest_known_word(long which)
     PyObject *known[] = {(PyObject *)&PyLong_Type, (PyObject *)&PyFloat_Type, Py_True, Py_False, Py_None,
                          (PyObject *)&PyFunction_Type, (PyObject *)&PyList_Type, (PyObject *)&PyTuple_Type,
                          (PyObject *)&PyUnicode_Type, (PyObject *)&PyRangeIter_Type, (PyObject *)&PyType_Type,
-                         (PyObject *)&PyMethod_Type};
+                         (PyObject *)&PyMethod_Type, (PyObject *)&_PyRuntime.tracemalloc.config.tracing};
     return which < 2 || which >= 5 ? (long)known[which] : (long)PyStackRef_FromPyObjectSteal(known[which]).bits;
 }
 
@@ -373,20 +378,6 @@ set_param(PyObject *module, PyObject *text)
 }
 
 static PyObject *
-describe(PyObject *module, PyObject *text)
-{
-    guest_describe(PyUnicode_AsUTF8(text));
-    Py_RETURN_NONE;
-}
-
-static PyObject *
-check(PyObject *module, PyObject *level)
-{
-    guest_check(PyLong_AsLong(level));
-    Py_RETURN_NONE;
-}
-
-static PyObject *
 stats(PyObject *module, PyObject *unused)
 {
     PyObject *result = Py_BuildValue("{slslslsl}", "guest_frames", guest_frames, "host_frames", host_frames, "handed_over", handed_over,
@@ -406,17 +397,32 @@ stats(PyObject *module, PyObject *unused)
 static PyMethodDef methods[] = {
     {"enable", enable, METH_O},
     {"set_param", set_param, METH_O},
-    {"describe", describe, METH_O},
-    {"check", check, METH_O},
     {"stats", stats, METH_NOARGS},
     {NULL},
 };
 
 static struct PyModuleDef definition = {PyModuleDef_HEAD_INIT, "rpycpython", NULL, -1, methods};
 
+static int
+is_known_host(void)
+{
+    static const _Py_DebugOffsets layout = _Py_DebugOffsets_INIT(_Py_Debug_Cookie);
+    PyObject *flags = PySys_GetObject("abiflags");
+    if (Py_Version == PY_VERSION_HEX && flags != NULL && PyUnicode_EqualToUTF8(flags, ABIFLAGS) &&
+        memcmp(&layout, &_PyRuntime.debug_offsets, sizeof layout) == 0) {
+        return 1;
+    }
+    PyErr_Format(PyExc_ImportError, "made for CPython %s with the flags '%s' and the layout of its structures; this is %s with '%S'",
+                 PY_VERSION, ABIFLAGS, Py_GetVersion(), flags);
+    return 0;
+}
+
 PyMODINIT_FUNC
 PyInit_rpycpython(void)
 {
+    if (!is_known_host()) {
+        return NULL;
+    }
     owner_thread = PyThread_get_thread_ident();
     extra_index = PyUnstable_Eval_RequestCodeExtraIndex(drop);
     if (extra_index < 0) {

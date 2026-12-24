@@ -1,9 +1,11 @@
 from rpython.rlib import jit
 
 from rpycpython.host import layout
+from rpycpython.options import described
 from rpycpython.raw import load_frame, store_frame
 
 EMPTY = 1
+HOLDS_VALUES = bool(described)
 
 
 class Value(object):
@@ -25,7 +27,8 @@ class Ref(Value):
 
 
 class Held(object):
-    _virtualizable_ = ['values[*]', 'depth', 'touched']
+    if HOLDS_VALUES:
+        _virtualizable_ = ['values[*]', 'depth', 'touched']
     _immutable_fields_ = ['values', 'frame', 'globals', 'builtins']
 
     def __init__(self, frame, size, depth, globals, builtins):
@@ -38,7 +41,8 @@ class Held(object):
         self.builtins = builtins
 
     def sync(self):
-        self.depth = jit.promote((load_frame(self.frame, layout['STACK_POINTER']) - self.frame >> 3) - layout['SLOTS'])
+        if HOLDS_VALUES:
+            self.depth = jit.promote((load_frame(self.frame, layout['STACK_POINTER']) - self.frame >> 3) - layout['SLOTS'])
 
     def load(self, i):
         return load_frame(self.frame, layout['SLOTS'] + i)

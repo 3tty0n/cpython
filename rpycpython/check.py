@@ -17,12 +17,6 @@ def words(held):
 
 
 class Check(object):
-    _immutable_fields_ = ['shortcuts?']
-    shortcuts = False
-
-    def set(self, level):
-        self.shortcuts = level >= 1
-
     @jit.dont_look_inside
     def before(self, held):
         self.words = words(held)

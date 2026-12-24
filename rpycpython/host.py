@@ -9,13 +9,19 @@ from rpython.tool.udir import udir
 from rpython.translator.platform import platform
 from rpython.translator.tool.cbuild import ExternalCompilationInfo
 
+from rpycpython.options import options
+
 here = py.path.local(__file__).dirpath()
 source = here.dirpath()
-python = os.environ['HOST_PYTHON']
-config = subprocess.check_output([python, '-c', 'import sysconfig; print(sysconfig.get_config_h_filename())'])
+config, flags = subprocess.check_output([options.host, '-c', '''
+import sysconfig
+print(sysconfig.get_config_h_filename())
+print(sysconfig.get_config_var('PY_CORE_CFLAGS'))
+''']).splitlines()
 
 headers = ExternalCompilationInfo(
-    include_dirs=[os.path.dirname(config.strip())] + [str(source.join(path)) for path in [
+    compile_extra=[flag for flag in flags.split() if flag.startswith('-D_Py_')],
+    include_dirs=[os.path.dirname(config)] + [str(source.join(path)) for path in [
         'Include', 'Include/internal', 'Include/internal/mimalloc']])
 
 
@@ -36,7 +42,7 @@ EXTENDED_ARG = dict(opcodes)['EXTENDED_ARG']
 functions = HostFunctions(headers.merge(ExternalCompilationInfo(
     include_dirs=[str(here)],
     separate_module_files=[str(here.join('module.c'))],
-    compile_extra=['-DCOUNT_INSTRUCTIONS'] if os.environ.get('COUNT_INSTRUCTIONS') else [],
+    compile_extra=['-DCOUNT_INSTRUCTIONS'] if options.count else [],
     link_extra=['-Wl,--unresolved-symbols=ignore-all'])), ('long', lltype.Signed))
 stubs = HostStubs(functions, 'guest_')
 

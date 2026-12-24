@@ -11,13 +11,13 @@ from rpycpython.groups import DECLINED, LEFT, RETURNED, group
 from rpycpython.held import EMPTY, Held, Ref
 from rpycpython.host import functions, internals
 from rpycpython.host import layout as frames
-from rpycpython.numbers import drop, droppable, known, layout as objects, leaf, owned, retain, retain_counted
+from rpycpython.numbers import allocation, drop, droppable, known, layout as objects, leaf, owned, retain, retain_counted
 from rpycpython.raw import load, load_fixed, load_frame, load_int, load_thread, load_thread_int, store_frame, store_thread, store_thread_int
 
 describes = group('function_calls')
 constructed = functions('guest_constructed', [lltype.Signed] * 2, lltype.Void, raises=False)
 host_constructor = leaf('constructor', [lltype.Signed])
-allocate = leaf('allocate', [lltype.Signed])
+allocate = allocation('allocate', [lltype.Signed])
 hand_over = functions('guest_hand_over', [lltype.Signed] * 2, lltype.Void, raises=False)
 
 

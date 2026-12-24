@@ -3,8 +3,10 @@ from rpython.rlib import jit
 from rpycpython.groups import DECLINED, group
 from rpycpython.held import Ref
 from rpycpython.numbers import Int, constant, drop, droppable, read_number, retain
+from rpycpython.options import options
 
 describes = group('variable_access')
+BORROW = options.borrow
 
 
 @jit.elidable
@@ -26,6 +28,9 @@ def common_constant(i):
 
 
 def push_borrowed(held, i):
+    if not BORROW:
+        push_owned(held, i)
+        return
     value = held.local(i)
     held.push(Ref(value.word | 1, value.content, i) if isinstance(value, Ref) else value)
 

@@ -5,10 +5,13 @@ from rpycpython.check import check
 from rpycpython.described import (control_flow, data_structures, function_calls, iteration_protocol, member_lookup, name_resolution,
                                   primitive_operations, variable_access)
 from rpycpython.groups import DECLINED, LEFT, RETURNED, shortcuts
+from rpycpython.held import HOLDS_VALUES
 from rpycpython.host import EXTENDED_ARG, bodies, opcodes, returned, unwind
+from rpycpython.options import options
 
 unrolled_bodies = unrolling_iterable(bodies)
 unrolled_shortcuts = unrolling_iterable(shortcuts)
+CHECK = options.check
 names = dict([(number, name) for name, number in opcodes])
 
 
@@ -16,7 +19,7 @@ def location(pc, code):
     return '%d %s' % (pc, names[code.opcode(pc)])
 
 
-driver = jit.JitDriver(greens=['pc', 'code'], reds=['tstate', 'held'], virtualizables=['held'], is_recursive=True,
+driver = jit.JitDriver(greens=['pc', 'code'], reds=['tstate', 'held'], virtualizables=['held'] if HOLDS_VALUES else [], is_recursive=True,
                        get_printable_location=location)
 
 
@@ -28,8 +31,8 @@ def run_body(op, frame, tstate, next_instr, oparg):
 
 
 def run_shortcut(op, held, code, tstate, pc, oparg):
-    for number, group, shortcut in unrolled_shortcuts:
-        if op == number and group.described:
+    for number, shortcut in unrolled_shortcuts:
+        if op == number:
             target = shortcut(held, code, tstate, pc, oparg)
             if target != DECLINED:
                 return target
@@ -49,12 +52,12 @@ def interpret(code, tstate, pc, held):
             op = code.opcode(pc)
             oparg = oparg << 8 | code.oparg(pc)
         target = DECLINED
-        if jit.we_are_jitted() or check.shortcuts:
-            if check.shortcuts:
+        if jit.we_are_jitted() or CHECK:
+            if CHECK:
                 check.before(held)
             target = run_shortcut(op, held, code, tstate, pc + 1, oparg)
             if target == DECLINED:
-                if check.shortcuts:
+                if CHECK:
                     check.declined(held, op)
                 held.complete()
         else:
@@ -71,7 +74,7 @@ def interpret(code, tstate, pc, held):
             if next_instr == 0 or next_instr & 1:
                 return None
             target = (next_instr - code.start) >> 1
-            if jit.we_are_jitted() or check.shortcuts or target <= start:
+            if jit.we_are_jitted() or CHECK or target <= start:
                 held.sync()
         pc = target
         assert pc >= 0
