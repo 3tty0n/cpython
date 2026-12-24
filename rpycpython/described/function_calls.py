@@ -1,19 +1,24 @@
 from rpython.rlib import jit
+from rpython.rlib.hostanswers import AnswerDomain
 from rpython.rlib.rstackovf import StackOverflow
 from rpython.rtyper.lltypesystem import lltype
 from rpython.rtyper.tool import rffi_platform
 
 from rpycpython.border import dispose, reach_host_at
 from rpycpython.codes import codes
+from rpycpython.described.data_structures import items_of, size_of
 from rpycpython.groups import DECLINED, LEFT, RETURNED, group
 from rpycpython.held import Held, Ref
 from rpycpython.host import functions, internals
 from rpycpython.host import layout as frames
-from rpycpython.numbers import drop, droppable, known, layout as objects, owned
+from rpycpython.numbers import drop, droppable, known, layout as objects, leaf, owned, retain, retain_counted
 from rpycpython.raw import load, load_fixed, load_int, store, store_int
 from rpycpython.running import running
 
 describes = group('function_calls')
+constructed = functions('guest_constructed', [lltype.Signed] * 2, lltype.Void, raises=False)
+host_constructor = leaf('constructor', [lltype.Signed])
+allocate = leaf('allocate', [lltype.Signed])
 hand_over = functions('guest_hand_over', [lltype.Signed] * 2, lltype.Void, raises=False)
 
 
@@ -30,6 +35,7 @@ class CConfig(object):
     FIRST_VERSION = rffi_platform.ConstantInteger('FUNC_VERSION_FIRST_VALID')
     GLOBALS = rffi_platform.ConstantInteger('offsetof(PyFunctionObject, func_globals) / 8')
     BUILTINS = rffi_platform.ConstantInteger('offsetof(PyFunctionObject, func_builtins) / 8')
+    DEFAULTS = rffi_platform.ConstantInteger('offsetof(PyFunctionObject, func_defaults) / 8')
     INSTRUMENTED = rffi_platform.ConstantInteger('offsetof(PyCodeObject, _co_instrumentation_version) / 8')
     MONITORING = rffi_platform.ConstantInteger('offsetof(PyCodeObject, _co_monitoring) / 8')
     PREVIOUS = rffi_platform.ConstantInteger('offsetof(_PyInterpreterFrame, previous) / 8')
@@ -54,8 +60,7 @@ def activation_of(frame, code):
     return activation(frame, code, load(frame, layout['FRAME_GLOBALS']), load(frame, layout['FRAME_BUILTINS']))
 
 
-def code_of(word):
-    function = word & ~3
+def code_of(function):
     if function == 0 or load_fixed(function, objects['TYPE']) != known.function_type:
         return None
     version = jit.promote(load_int(function, layout['VERSION']))
@@ -92,39 +97,94 @@ def enter_frame(tstate, frame, recursion):
     store_int(tstate, layout['RECURSION'], load_int(tstate, layout['RECURSION']) + recursion)
 
 
-@describes('CALL')
+def defaults_for(function, code, given):
+    defaults = load(function, layout['DEFAULTS'])
+    missing = code.arguments - given
+    if missing <= 0 or defaults == 0 or missing > size_of(defaults):
+        return 0
+    return items_of(defaults) + 8 * (size_of(defaults) - missing)
+
+
+def accepts(function, code, given, tstate):
+    return (code is not None and given <= code.arguments and fits(code, tstate) and
+            (given == code.arguments or defaults_for(function, code, given) != 0))
+
+
 @jit.unroll_safe
-def call(held, code, tstate, pc, oparg):
+def run(held, code, tstate, pc, oparg, function, called, given):
     from rpycpython.interp import interpret
-    function, receiver = held.peek(oparg + 2), held.peek(oparg + 1)
-    if not isinstance(function, Ref):
-        return DECLINED
-    called = code_of(function.word)
-    given = oparg if isinstance(receiver, Ref) and receiver.word == 1 else oparg + 1
-    if called is None or called.arguments != given or not fits(called, tstate):
-        return DECLINED
     for i in range(1, given + 1):
         held.settle(held.depth - i)
     frame = load(tstate, layout['TOP'])
-    scope = function.word & ~3
+    scope = function & ~3
     inner = activation(frame, called, load_fixed(scope, layout['GLOBALS']), load_fixed(scope, layout['BUILTINS']))
+    defaults = defaults_for(scope, called, given)
     for i in range(called.locals):
         if i < given:
             inner.set_local(i, held.peek(given - i))
+        elif i < called.arguments:
+            inner.set_local(i, Ref(owned(load(defaults, i - given) | 1)))
         else:
             store(inner.slots, i, 1)
     for _ in range(oparg + 2):
         held.pop()
     reach_host_at(held, code.at(pc))
-    push_frame(tstate, called, held.frame, owned(function.word), inner)
+    push_frame(tstate, called, held.frame, owned(function), inner)
     running.enter(inner)
     try:
-        result = interpret(called, tstate, 0, inner)
+        return interpret(called, tstate, 0, inner)
     except StackOverflow:
         hand_over(frame, tstate)
-        result = None
+        return None
     finally:
         running.leave(inner)
+
+
+def ask_constructor(kind, tag):
+    return host_constructor(kind)
+
+
+constructors = AnswerDomain(retain_counted).table('constructor', ask_constructor, lambda kind, tag: (), [])
+
+
+def construct(held, code, tstate, pc, oparg, kind):
+    tag = jit.promote(load_int(jit.promote(kind), objects['VERSION']))
+    init = constructors.find(kind, tag) if tag != 0 else 0
+    if init == 0 or not accepts(init, code_of(init), oparg + 1, tstate):
+        return DECLINED
+    made = allocate(kind)
+    if made == 0:
+        return DECLINED
+    retain(made)
+    held.put(oparg + 1, Ref(made))
+    result = run(held, code, tstate, pc, oparg, init | 1, code_of(init), oparg + 1)
+    if isinstance(result, Ref) and result.word | 1 == known.none:
+        held.push(Ref(made))
+        return pc + 3
+    if result is not None:
+        held.push(result)
+        held.expose(held.depth - 1)
+    constructed(held.frame, made)
+    return RETURNED
+
+
+@describes('CALL')
+def call(held, code, tstate, pc, oparg):
+    function, receiver = held.peek(oparg + 2), held.peek(oparg + 1)
+    if not isinstance(function, Ref):
+        return DECLINED
+    alone = isinstance(receiver, Ref) and receiver.word == 1
+    callee = function.word & ~3
+    if callee != 0 and load_fixed(callee, objects['TYPE']) == known.type_type:
+        target = construct(held, code, tstate, pc, oparg, callee) if alone else DECLINED
+        if target != DECLINED:
+            drop(function.word)
+        return target
+    called = code_of(callee)
+    given = oparg if alone else oparg + 1
+    if not accepts(callee, called, given, tstate):
+        return DECLINED
+    result = run(held, code, tstate, pc, oparg, function.word, called, given)
     if result is None:
         return RETURNED
     held.push(result)

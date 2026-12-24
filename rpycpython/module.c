@@ -147,7 +147,7 @@ guest_known_word(long which)
 {
     PyObject *known[] = {(PyObject *)&PyLong_Type, (PyObject *)&PyFloat_Type, Py_True, Py_False, Py_None, NULL, NULL,
                          (PyObject *)&PyFunction_Type, (PyObject *)&PyList_Type, (PyObject *)&PyTuple_Type,
-                         (PyObject *)&PyUnicode_Type, (PyObject *)&PyRangeIter_Type};
+                         (PyObject *)&PyUnicode_Type, (PyObject *)&PyRangeIter_Type, (PyObject *)&PyType_Type};
     if (which == 5 || which == 6) {
         hole = which == 5 ? PyStackRef_NULL.bits : (uintptr_t)&sentinel | Py_TAG_REFCNT;
         return (long)hole;
@@ -199,6 +199,46 @@ void
 guest_retain_counted(long word)
 {
     Py_INCREF((PyObject *)word);
+}
+
+long
+guest_constructor(long word)
+{
+    PyTypeObject *type = (PyTypeObject *)word;
+    if (type->tp_new != PyBaseObject_Type.tp_new || type->tp_alloc != PyType_GenericAlloc || !PyType_HasFeature(type, Py_TPFLAGS_HEAPTYPE)) {
+        return 0;
+    }
+    PyObject *init = _PyType_Lookup(type, &_Py_ID(__init__));
+    return init != NULL && PyFunction_Check(init) ? (long)init : 0;
+}
+
+long
+guest_allocate(long type)
+{
+    PyObject *made = PyType_GenericAlloc((PyTypeObject *)type, 0);
+    if (made == NULL) {
+        PyErr_Clear();
+    }
+    return (long)made;
+}
+
+void
+guest_constructed(long frame_word, long made)
+{
+    _PyInterpreterFrame *frame = (_PyInterpreterFrame *)frame_word;
+    begin(frame);
+    if (!PyErr_Occurred()) {
+        _PyStackRef result = *--frame->stackpointer;
+        if (PyStackRef_IsNone(result)) {
+            *frame->stackpointer++ = PyStackRef_FromPyObjectSteal((PyObject *)made);
+            return;
+        }
+        PyErr_Format(PyExc_TypeError, "__init__() should return None, not '%.200s'", Py_TYPE(PyStackRef_AsPyObjectBorrow(result))->tp_name);
+        PyStackRef_CLOSE(result);
+    }
+    PyObject *raised = PyErr_GetRaisedException();
+    Py_DECREF((PyObject *)made);
+    PyErr_SetRaisedException(raised);
 }
 
 long

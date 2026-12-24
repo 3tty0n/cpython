@@ -9,6 +9,7 @@ from rpycpython.raw import load
 class CConfig(object):
     _compilation_info_ = internals('pycore_long.h', 'pycore_stackref.h')
     TYPE = rffi_platform.ConstantInteger('offsetof(PyObject, ob_type) / 8')
+    VERSION = rffi_platform.ConstantInteger('offsetof(PyTypeObject, tp_version_tag) / 4')
     TAG = rffi_platform.ConstantInteger('offsetof(PyLongObject, long_value.lv_tag) / 8')
     DIGITS = rffi_platform.ConstantInteger('offsetof(PyLongObject, long_value.ob_digit) / 8')
     SIZE_SHIFT = rffi_platform.ConstantInteger('_PyLong_NON_SIZE_BITS')
@@ -36,9 +37,9 @@ known_word = leaf('known_word', [lltype.Signed])
 
 class Known(object):
     _immutable_fields_ = ['int_type?', 'float_type?', 'true?', 'false?', 'none?', 'function_type?', 'list_type?', 'tuple_type?',
-                          'text_type?', 'range_type?']
+                          'text_type?', 'range_type?', 'type_type?']
     int_type = float_type = true = false = none = 0
-    function_type = list_type = tuple_type = text_type = range_type = 0
+    function_type = list_type = tuple_type = text_type = range_type = type_type = 0
 
     def fill(self):
         if self.true != 0:
@@ -47,7 +48,7 @@ class Known(object):
         self.int_type, self.float_type = known_word(0), known_word(1)
         self.true, self.false, self.none = known_word(2), known_word(3), known_word(4)
         self.function_type, self.list_type, self.tuple_type = known_word(7), known_word(8), known_word(9)
-        self.text_type, self.range_type = known_word(10), known_word(11)
+        self.text_type, self.range_type, self.type_type = known_word(10), known_word(11), known_word(12)
 
 
 known = Known()

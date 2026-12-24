@@ -20,7 +20,6 @@ order = leaf('order', [lltype.Signed] * 2, lltype.Void)
 
 class CConfig(object):
     _compilation_info_ = internals('pycore_object.h', 'pycore_dict.h')
-    TAG = rffi_platform.ConstantInteger('offsetof(PyTypeObject, tp_version_tag) / 4')
     DICT = rffi_platform.ConstantInteger('MANAGED_DICT_OFFSET / 8')
     VALID = rffi_platform.ConstantInteger('0xffL << 8 * offsetof(PyDictValues, valid)')
     VALUES = rffi_platform.ConstantInteger('offsetof(PyDictValues, values) / 8')
@@ -50,7 +49,7 @@ members = AnswerDomain(retain_counted).table('member', ask_member, lambda kind, 
 
 def member_of(address, name):
     kind = jit.promote(load(address, objects['TYPE']))
-    tag = jit.promote(load_int(kind, layout['TAG']))
+    tag = jit.promote(load_int(kind, objects['VERSION']))
     if tag == 0:
         return None
     member = members.find(kind, tag, name, 0)
