@@ -13,8 +13,6 @@ from rpycpython.interp import Code, interpret
 
 
 class Codes(object):
-    """The running code objects.  Their index is what the host keeps; 0 is none."""
-
     def __init__(self):
         self.all = [None]
         self.free = []
