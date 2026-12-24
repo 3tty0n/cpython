@@ -37,7 +37,7 @@ class Check(object):
     def before(self):
         held = running.held()
         self.words = words(held)
-        self.values = held.values[:]
+        self.values = [held.values[i] for i in range(held.depth)]
 
     @jit.dont_look_inside
     def declined(self, op):

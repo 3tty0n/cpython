@@ -4,7 +4,7 @@ from rpython.rtyper.lltypesystem import lltype
 from rpython.rtyper.tool import rffi_platform
 
 from rpycpython.border import dispose, reach_host_at
-from rpycpython.codes import by_version
+from rpycpython.codes import codes
 from rpycpython.groups import DECLINED, LEFT, RETURNED, group
 from rpycpython.held import Held, Ref
 from rpycpython.host import functions, internals
@@ -57,7 +57,7 @@ def code_of(word):
     version = jit.promote(load_int(function, layout['VERSION']))
     if 0 <= version < layout['FIRST_VERSION']:
         return None
-    return by_version.find(version)
+    return codes.find(version)
 
 
 def fits(code, tstate):

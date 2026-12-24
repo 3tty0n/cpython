@@ -1,8 +1,7 @@
-from rpython.rlib.hostanswers import AnswerDomain
-from rpython.rtyper.lltypesystem import lltype
+from rpython.rlib import jit
 from rpython.rtyper.tool import rffi_platform
 
-from rpycpython.host import functions, internals
+from rpycpython.host import internals
 from rpycpython.raw import load, load_int
 
 
@@ -20,6 +19,7 @@ class CConfig(object):
     OPTIMIZED = rffi_platform.ConstantInteger('CO_OPTIMIZED')
     RESUMABLE = rffi_platform.ConstantInteger('CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR')
     PACKED = rffi_platform.ConstantInteger('CO_VARARGS | CO_VARKEYWORDS')
+    VERSION = rffi_platform.ConstantInteger('offsetof(PyCodeObject, co_version) / 4')
     TUPLE_SIZE = rffi_platform.ConstantInteger('offsetof(PyVarObject, ob_size) / 8')
 
 
@@ -27,11 +27,12 @@ layout = rffi_platform.configure(CConfig)
 
 
 class Code(object):
-    _immutable_fields_ = ['address', 'text', 'start', 'consts', 'names', 'locals', 'size', 'frame_size', 'plain', 'arguments',
+    _immutable_fields_ = ['address', 'version', 'text', 'start', 'consts', 'names', 'locals', 'size', 'frame_size', 'plain', 'arguments',
                           'constants']
 
     def __init__(self, address, text):
         self.address = address
+        self.version = load_int(address, layout['VERSION'])
         self.text = text
         self.start = address + layout['START']
         self.consts = load(address, layout['CONSTS'])
@@ -59,8 +60,10 @@ class Codes(object):
     def __init__(self):
         self.all = [None]
         self.free = []
+        self.by_version = {}
 
     def adopt(self, code):
+        self.by_version[code.version] = code
         if self.free:
             index = self.free.pop()
             self.all[index] = code
@@ -70,18 +73,15 @@ class Codes(object):
         return index
 
     def drop(self, index):
-        self.all[index] = None
-        self.free.append(index)
+        code = self.all[index]
+        if code is not None:
+            del self.by_version[code.version]
+            self.all[index] = None
+            self.free.append(index)
+
+    @jit.elidable
+    def find(self, version):
+        return self.by_version.get(version, None)
 
 
 codes = Codes()
-code_by_version = functions('guest_code_by_version', [lltype.Signed], lltype.Signed, raises=False)
-retain_name = functions('guest_retain_counted', [lltype.Signed], lltype.Void, random_effects_on_gcobjs=False, host_collects=False)
-
-
-def ask_code(version):
-    return codes.all[code_by_version(version)]
-
-
-answers = AnswerDomain(retain_name)
-by_version = answers.table('code', ask_code, lambda version: (), [])

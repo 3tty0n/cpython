@@ -44,13 +44,6 @@ code_of(PyCodeObject *code)
     return adopted;
 }
 
-long
-guest_code_by_version(long version)
-{
-    PyCodeObject *code = _PyInterpreterState_GET()->func_state.func_version_cache[(uint32_t)version % FUNC_VERSION_CACHE_SIZE].code;
-    return code != NULL && code->co_version == (uint32_t)version ? code_of(code) : 0;
-}
-
 static int
 caller_is_shown(PyThreadState *tstate)
 {
@@ -229,7 +222,7 @@ member_of(PyTypeObject *type, PyObject *name)
     }
     if (found != NULL && Py_TYPE(found)->tp_descr_set != NULL) {
         PyMemberDef *slot = Py_IS_TYPE(found, &PyMemberDescr_Type) ? ((PyMemberDescrObject *)found)->d_member : NULL;
-        if (slot != NULL && PyType_IsSubtype(type, PyDescr_TYPE(found)) && slot->type == Py_T_OBJECT_EX && !(slot->flags & (Py_AUDIT_READ | Py_READONLY)) && slot->offset % 8 == 0) {
+        if (slot != NULL && PyType_IsSubtype(type, PyDescr_TYPE(found)) && slot->type == Py_T_OBJECT_EX && slot->flags == 0 && slot->offset % 8 == 0) {
             member.kind = SLOT;
             member.offset = slot->offset / 8;
         }

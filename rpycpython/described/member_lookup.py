@@ -1,9 +1,9 @@
 from rpython.rlib import jit
+from rpython.rlib.hostanswers import AnswerDomain
 from rpython.rtyper.lltypesystem import lltype
 from rpython.rtyper.tool import rffi_platform
 
 from rpycpython.border import discard
-from rpycpython.codes import answers
 from rpycpython.described.variable_access import constant
 from rpycpython.groups import DECLINED, group
 from rpycpython.held import Ref
@@ -13,6 +13,7 @@ from rpycpython.raw import load, load_int, store
 
 describes = group('member_lookup')
 OTHER, FIELD, SLOT, METHOD, ATTRIBUTE = range(5)
+retain_name = functions('guest_retain_counted', [lltype.Signed], lltype.Void, random_effects_on_gcobjs=False, host_collects=False)
 host_member = functions('guest_member', [lltype.Signed] * 2, lltype.Signed, raises=False)
 keys_version = leaf('keys_version', [lltype.Signed])
 order = leaf('order', [lltype.Signed] * 2, lltype.Void)
@@ -45,7 +46,7 @@ def ask_member(kind, tag, name, version):
     return Member(host_member(kind, name))
 
 
-members = answers.table('member', ask_member, lambda kind, tag, name, version: (), [2])
+members = AnswerDomain(retain_name).table('member', ask_member, lambda kind, tag, name, version: (), [2])
 
 
 @jit.elidable
