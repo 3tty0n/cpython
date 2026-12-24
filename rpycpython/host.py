@@ -27,12 +27,11 @@ def read_opcodes():
     program = udir.join('opcodes.c')
     here.join('opcodes.c').copy(program)
     exe = platform.compile([program], headers)
-    rows = [line.split() for line in platform.execute(exe).out.splitlines()]
-    return [(name, int(number), visible == '1') for name, number, visible in rows]
+    return [(name, int(number)) for name, number in [line.split() for line in platform.execute(exe).out.splitlines()]]
 
 
 opcodes = read_opcodes()
-EXTENDED_ARG = dict([(name, number) for name, number, _ in opcodes])['EXTENDED_ARG']
+EXTENDED_ARG = dict(opcodes)['EXTENDED_ARG']
 
 functions = HostFunctions(headers.merge(ExternalCompilationInfo(
     include_dirs=[str(here)],
@@ -41,9 +40,8 @@ functions = HostFunctions(headers.merge(ExternalCompilationInfo(
     link_extra=['-Wl,--unresolved-symbols=ignore-all'])), ('long', lltype.Signed))
 stubs = HostStubs(functions, 'guest_')
 
-bodies = [(number, functions('body_' + name, [lltype.Signed] * 4, lltype.Signed, random_effects_on_gcobjs=visible,
-                             host_collects=visible, raises=False))
-          for name, number, visible in opcodes if number != EXTENDED_ARG]
+bodies = [(number, functions('body_' + name, [lltype.Signed] * 4, lltype.Signed, raises=False))
+          for name, number in opcodes if number != EXTENDED_ARG]
 unwind = functions('guest_unwind', [lltype.Signed] * 3, lltype.Signed, raises=False)
 returned = functions('guest_returned', [lltype.Signed] * 3, lltype.Signed, raises=False)
 

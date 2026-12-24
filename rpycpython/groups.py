@@ -1,6 +1,6 @@
 from rpycpython.host import opcodes
 
-numbers = dict([(row[0], row[1]) for row in opcodes])
+numbers = dict(opcodes)
 DECLINED, RETURNED, LEFT = -1, -2, -3
 
 

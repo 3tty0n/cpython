@@ -9,7 +9,7 @@ from rpycpython.host import EXTENDED_ARG, bodies, opcodes, returned, unwind
 
 unrolled_bodies = unrolling_iterable(bodies)
 unrolled_shortcuts = unrolling_iterable(shortcuts)
-names = dict([(row[1], row[0]) for row in opcodes])
+names = dict([(number, name) for name, number in opcodes])
 
 
 def location(pc, code):
