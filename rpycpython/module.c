@@ -104,10 +104,11 @@ long
 guest_unwind(long frame_word, long tstate, long next_instr)
 {
     _PyInterpreterFrame *frame = (_PyInterpreterFrame *)frame_word;
+    _PyStackRef *stack_pointer = running->failed < FAILED_exception_unwind ? _PyFrame_GetStackPointer(frame) : frame->stackpointer;
     _Py_CODEUNIT *next = NULL;
 #define UNWIND(name) \
     if (running->failed == FAILED_##name) { \
-        next = label_##name(frame, _PyFrame_GetStackPointer(frame), (PyThreadState *)tstate, (_Py_CODEUNIT *)next_instr, 0, 1); \
+        next = label_##name(frame, stack_pointer, (PyThreadState *)tstate, (_Py_CODEUNIT *)next_instr, 0, 1); \
     } \
     else
     LABELS(UNWIND) {}

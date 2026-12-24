@@ -2,7 +2,7 @@ from rpython.rlib import jit
 from rpython.rtyper.lltypesystem import lltype
 
 from rpycpython.held import Fresh, Ref, hole, load
-from rpycpython.numbers import count, known_word, leaf
+from rpycpython.numbers import count, known, known_word, leaf
 from rpycpython.running import running
 
 report = leaf('report', [lltype.Signed, lltype.Signed], lltype.Void)
@@ -27,6 +27,7 @@ class Check(object):
     holes = shortcuts = False
 
     def set(self, level):
+        known.fill()
         self.holes = level >= 1
         self.shortcuts = level >= 2
         hole.word = known_word(6 if self.holes else 5)

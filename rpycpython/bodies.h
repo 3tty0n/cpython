@@ -38,7 +38,7 @@
 #define JUMP_TO_PREDICTED(name) UNREACHED()
 
 #define PARAMS _PyInterpreterFrame *frame, _PyStackRef *stack_pointer, PyThreadState *tstate, _Py_CODEUNIT *next_instr, int oparg
-#define LABELS(F) F(pop_2_error) F(pop_1_error) F(error) F(exception_unwind) F(exit_unwind) F(exit_unwind_notrace) F(start_frame) F(stop_tracing)
+#define LABELS(F) F(pop_2_error) F(pop_1_error) F(error) F(stop_tracing) F(exception_unwind) F(exit_unwind) F(exit_unwind_notrace) F(start_frame)
 #define LABEL(name) __attribute__((unused)) static _Py_CODEUNIT *label_##name(PARAMS, int in_label)
 #define JUMP_TO_LABEL(name) \
     return in_label ? label_##name(frame, stack_pointer, tstate, next_instr, oparg, 1) : failed(frame, stack_pointer, next_instr, FAILED_##name)
@@ -80,7 +80,9 @@ extern void (*guest_complete)(void);
 static _Py_CODEUNIT *
 failed(_PyInterpreterFrame *frame, _PyStackRef *stack_pointer, _Py_CODEUNIT *next_instr, int label)
 {
-    _PyFrame_SetStackPointer(frame, stack_pointer);
+    if (label < FAILED_exception_unwind) {
+        _PyFrame_SetStackPointer(frame, stack_pointer);
+    }
     running->failed = label;
     return (_Py_CODEUNIT *)((uintptr_t)next_instr | 1);
 }
