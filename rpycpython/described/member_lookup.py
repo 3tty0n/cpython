@@ -8,7 +8,7 @@ from rpycpython.codes import name_of
 from rpycpython.groups import DECLINED, group
 from rpycpython.held import Ref
 from rpycpython.host import functions, internals
-from rpycpython.numbers import layout as objects, leaf, owned, retain_name
+from rpycpython.numbers import layout as objects, leaf, owned, retain_counted
 from rpycpython.raw import load, load_int, store
 
 describes = group('member_lookup')
@@ -45,7 +45,7 @@ def ask_member(kind, tag, name, version):
     return Member(host_member(kind, name))
 
 
-members = AnswerDomain(retain_name).table('member', ask_member, lambda kind, tag, name, version: (), [2])
+members = AnswerDomain(retain_counted).table('member', ask_member, lambda kind, tag, name, version: (), [2])
 
 
 def member_of(address, name):

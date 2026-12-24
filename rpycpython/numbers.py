@@ -30,14 +30,15 @@ box_int = leaf('box_int', [lltype.Signed, lltype.Signed])
 box_float = leaf('box_float', [lltype.Float, lltype.Signed])
 release = leaf('release', [lltype.Signed], lltype.Void)
 retain_counted = leaf('retain_counted', [lltype.Signed], lltype.Void)
-retain_name = functions('guest_retain_counted', [lltype.Signed], lltype.Void, random_effects_on_gcobjs=False, host_collects=False)
 constant = leaf('constant', [lltype.Signed, lltype.Signed])
 known_word = leaf('known_word', [lltype.Signed])
 
 
 class Known(object):
-    _immutable_fields_ = ['int_type?', 'float_type?', 'true?', 'false?', 'none?', 'function_type?']
-    int_type = float_type = true = false = none = function_type = 0
+    _immutable_fields_ = ['int_type?', 'float_type?', 'true?', 'false?', 'none?', 'function_type?', 'list_type?', 'tuple_type?',
+                          'text_type?', 'range_type?']
+    int_type = float_type = true = false = none = 0
+    function_type = list_type = tuple_type = text_type = range_type = 0
 
     def fill(self):
         if self.true != 0:
@@ -45,7 +46,8 @@ class Known(object):
         hole.word = known_word(5)
         self.int_type, self.float_type = known_word(0), known_word(1)
         self.true, self.false, self.none = known_word(2), known_word(3), known_word(4)
-        self.function_type = known_word(7)
+        self.function_type, self.list_type, self.tuple_type = known_word(7), known_word(8), known_word(9)
+        self.text_type, self.range_type = known_word(10), known_word(11)
 
 
 known = Known()
@@ -108,7 +110,7 @@ def is_shared(word):
 
 
 def droppable(word):
-    return is_shared(word) or read_number(word) is not None
+    return is_shared(word) or load(word, layout['TYPE']) == known.text_type or read_number(word) is not None
 
 
 def retain(word):

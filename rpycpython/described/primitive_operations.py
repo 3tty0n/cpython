@@ -8,6 +8,7 @@ from rpycpython.numbers import Float, Int, drop, number
 describes = group('primitive_operations')
 ADD, AND, FLOOR_DIVIDE, LSHIFT, _, MULTIPLY, REMAINDER, OR, _, RSHIFT, SUBTRACT, TRUE_DIVIDE, XOR, INPLACE = range(14)
 SUBSCRIPT = 26
+LESS, LESS_EQUAL, EQUAL, NOT_EQUAL, GREATER = range(5)
 EXACT = 1 << 53
 
 
@@ -53,15 +54,15 @@ def on_floats(kind, a, b):
 
 
 def compared(kind, a, b):
-    if kind == 0:
+    if kind == LESS:
         return a < b
-    elif kind == 1:
+    elif kind == LESS_EQUAL:
         return a <= b
-    elif kind == 2:
+    elif kind == EQUAL:
         return a == b
-    elif kind == 3:
+    elif kind == NOT_EQUAL:
         return a != b
-    elif kind == 4:
+    elif kind == GREATER:
         return a > b
     return a >= b
 compared._annspecialcase_ = 'specialize:argtype(1)'

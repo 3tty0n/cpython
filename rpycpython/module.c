@@ -146,12 +146,13 @@ long
 guest_known_word(long which)
 {
     PyObject *known[] = {(PyObject *)&PyLong_Type, (PyObject *)&PyFloat_Type, Py_True, Py_False, Py_None, NULL, NULL,
-                         (PyObject *)&PyFunction_Type};
+                         (PyObject *)&PyFunction_Type, (PyObject *)&PyList_Type, (PyObject *)&PyTuple_Type,
+                         (PyObject *)&PyUnicode_Type, (PyObject *)&PyRangeIter_Type};
     if (which == 5 || which == 6) {
         hole = which == 5 ? PyStackRef_NULL.bits : (uintptr_t)&sentinel | Py_TAG_REFCNT;
         return (long)hole;
     }
-    return which < 2 || which == 7 ? (long)known[which] : (long)PyStackRef_FromPyObjectSteal(known[which]).bits;
+    return which < 2 || which >= 7 ? (long)known[which] : (long)PyStackRef_FromPyObjectSteal(known[which]).bits;
 }
 
 long
@@ -198,6 +199,12 @@ void
 guest_retain_counted(long word)
 {
     Py_INCREF((PyObject *)word);
+}
+
+long
+guest_same_text(long a, long b)
+{
+    return _PyUnicode_Equal((PyObject *)a, (PyObject *)b);
 }
 
 void

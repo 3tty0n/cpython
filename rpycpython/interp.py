@@ -3,7 +3,8 @@ from rpython.rlib.unroll import unrolling_iterable
 
 from rpycpython.border import reach_host
 from rpycpython.check import check
-from rpycpython.described import control_flow, function_calls, member_lookup, name_resolution, primitive_operations, variable_access
+from rpycpython.described import (control_flow, data_structures, function_calls, member_lookup, name_resolution,
+                                  primitive_operations, variable_access)
 from rpycpython.groups import DECLINED, LEFT, RETURNED, shortcuts
 from rpycpython.host import EXTENDED_ARG, bodies, opcodes, returned, unwind
 
@@ -42,9 +43,10 @@ def run_body(op, frame, tstate, next_instr, oparg):
 
 def run_shortcut(op, held, code, tstate, pc, oparg):
     for number, group, shortcut in unrolled_shortcuts:
-        if op == number:
-            if group.described:
-                return shortcut(held, code, tstate, pc, oparg)
+        if op == number and group.described:
+            target = shortcut(held, code, tstate, pc, oparg)
+            if target != DECLINED:
+                return target
     return DECLINED
 
 

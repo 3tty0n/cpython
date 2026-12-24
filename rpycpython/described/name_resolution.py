@@ -8,7 +8,7 @@ from rpycpython.codes import name_of
 from rpycpython.groups import DECLINED, group
 from rpycpython.held import Ref
 from rpycpython.host import functions, internals
-from rpycpython.numbers import owned, retain_name
+from rpycpython.numbers import owned, retain_counted
 from rpycpython.raw import load, store
 
 describes = group('name_resolution')
@@ -65,7 +65,7 @@ def changed(scope, name):
     binding(scope, name).change()
 
 
-bindings = AnswerDomain(retain_name).table('binding', ask_binding, signals, [2])
+bindings = AnswerDomain(retain_counted).table('binding', ask_binding, signals, [2])
 
 
 @describes('LOAD_GLOBAL')
