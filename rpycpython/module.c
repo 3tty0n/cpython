@@ -193,6 +193,18 @@ guest_report(long kind, long op)
             _PyOpcode_OpName[op], PyUnicode_AsUTF8(_PyFrame_GetCode(running->frame)->co_qualname));
 }
 
+typedef PyObject *(*Reader)(void *, void *, void *, void *);
+#define CALLER_READERS(F) F(locals) F(vars) F(dir) F(eval) F(exec)
+#define READER(name) \
+    static Reader read_##name; \
+    static PyObject * \
+    show_and_##name(void *module, void *args, void *count, void *names) \
+    { \
+        guest_complete(); \
+        return read_##name(module, args, count, names); \
+    }
+CALLER_READERS(READER)
+
 static int
 audit(const char *event, PyObject *args, void *unused)
 {
@@ -287,10 +299,12 @@ PyInit_rpycpython(void)
     }
     Py_SET_TYPE(&sentinel, &Hidden);
     Py_SET_REFCNT(&sentinel, 1 << 20);
-    const char *readers[] = {"locals", "vars", "dir", "eval", "exec"};
-    for (int i = 0; i < 5; i++) {
-        caller_readers[i] = PyDict_GetItemString(PyEval_GetBuiltins(), readers[i]);
+#define SHOW_FIRST(name) { \
+        PyMethodDef *method = ((PyCFunctionObject *)PyDict_GetItemString(PyEval_GetBuiltins(), #name))->m_ml; \
+        read_##name = (Reader)method->ml_meth; \
+        method->ml_meth = (PyCFunction)show_and_##name; \
     }
+    CALLER_READERS(SHOW_FIRST)
     rpython_startup_code();
     guest_start();
     return PyModule_Create(&definition);

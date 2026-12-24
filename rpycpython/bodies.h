@@ -87,34 +87,14 @@ failed(_PyInterpreterFrame *frame, _PyStackRef *stack_pointer, _Py_CODEUNIT *nex
     return (_Py_CODEUNIT *)((uintptr_t)next_instr | 1);
 }
 
-static PyObject *caller_readers[5];
-
-static inline int
-reads_caller(PyObject *callable)
-{
-    int found = 0;
-    for (int i = 0; callable != NULL && i < 5; i++) {
-        found |= callable == caller_readers[i];
-    }
-    return found;
-}
-
 static inline void
 show_caller(_PyInterpreterFrame *frame, int op, int oparg)
 {
-    PyObject *callable = NULL;
-    if (op == CALL || op == CALL_KW || op == CALL_FUNCTION_EX) {
-        callable = PyStackRef_AsPyObjectBorrow(frame->stackpointer[op == CALL ? -oparg - 2 : op == CALL_KW ? -oparg - 3 : -4]);
+    int is_super = op == LOAD_SUPER_ATTR ? !(oparg & 2) :
+        op == CALL && PyStackRef_AsPyObjectBorrow(frame->stackpointer[-oparg - 2]) == (PyObject *)&PySuper_Type;
+    if ((op == CALL_INTRINSIC_1 && oparg == INTRINSIC_IMPORT_STAR) || (is_super && frame->localsplus[0].bits == hole)) {
+        guest_complete();
     }
-    if ((op == LOAD_SUPER_ATTR && !(oparg & 2)) || callable == (PyObject *)&PySuper_Type) {
-        if (frame->localsplus[0].bits != hole) {
-            return;
-        }
-    }
-    else if (op == CALL_INTRINSIC_1 ? oparg != INTRINSIC_IMPORT_STAR : !reads_caller(callable)) {
-        return;
-    }
-    guest_complete();
 }
 
 static int
