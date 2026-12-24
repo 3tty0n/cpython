@@ -292,7 +292,7 @@ guest_binding(long globals, long builtins, long name)
         }
     }
     PyErr_SetRaisedException(raised);
-    return (long)value;
+    return value != NULL && PyLazyImport_CheckExact(value) ? 0 : (long)value;
 }
 
 long
