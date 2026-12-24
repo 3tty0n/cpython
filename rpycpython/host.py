@@ -28,12 +28,11 @@ def read_opcodes():
     here.join('opcodes.c').copy(program)
     exe = platform.compile([program], headers)
     rows = [line.split() for line in platform.execute(exe).out.splitlines()]
-    return [(name, int(number), visible == '1', max(1, name.count('_FAST')) if local == '1' else 0,
-             int(popped), int(more)) for name, number, visible, local, popped, more in rows]
+    return [(name, int(number), visible == '1') for name, number, visible in rows]
 
 
 opcodes = read_opcodes()
-EXTENDED_ARG = dict([(name, number) for name, number, _, _, _, _ in opcodes])['EXTENDED_ARG']
+EXTENDED_ARG = dict([(name, number) for name, number, _ in opcodes])['EXTENDED_ARG']
 
 functions = HostFunctions(headers.merge(ExternalCompilationInfo(
     include_dirs=[str(here)],
@@ -44,15 +43,15 @@ stubs = HostStubs(functions, 'guest_')
 
 bodies = [(number, functions('body_' + name, [lltype.Signed] * 4, lltype.Signed, random_effects_on_gcobjs=visible,
                              host_collects=visible, raises=False))
-          for name, number, visible, _, _, _ in opcodes if number != EXTENDED_ARG]
+          for name, number, visible in opcodes if number != EXTENDED_ARG]
 unwind = functions('guest_unwind', [lltype.Signed] * 3, lltype.Signed, raises=False)
 returned = functions('guest_returned', [lltype.Signed] * 3, lltype.Signed, raises=False)
 
 
 class CConfig(object):
     _compilation_info_ = internals('pycore_interpframe_structs.h')
-    SLOTS = rffi_platform.ConstantInteger('offsetof(_PyInterpreterFrame, localsplus)')
-    STACK_POINTER = rffi_platform.ConstantInteger('offsetof(_PyInterpreterFrame, stackpointer)')
+    SLOTS = rffi_platform.ConstantInteger('offsetof(_PyInterpreterFrame, localsplus) / 8')
+    STACK_POINTER = rffi_platform.ConstantInteger('offsetof(_PyInterpreterFrame, stackpointer) / 8')
     FRAME_OBJECT = rffi_platform.ConstantInteger('offsetof(_PyInterpreterFrame, frame_obj) / 8')
     INSTRUCTION = rffi_platform.ConstantInteger('offsetof(_PyInterpreterFrame, instr_ptr) / 8')
 

@@ -1,7 +1,6 @@
 from rpython.rlib import jit
 from rpython.rlib.unroll import unrolling_iterable
 
-from rpycpython.border import reach_host
 from rpycpython.check import check
 from rpycpython.described import (control_flow, data_structures, function_calls, iteration_protocol, member_lookup, name_resolution,
                                   primitive_operations, variable_access)
@@ -11,19 +10,6 @@ from rpycpython.host import EXTENDED_ARG, bodies, opcodes, returned, unwind
 unrolled_bodies = unrolling_iterable(bodies)
 unrolled_shortcuts = unrolling_iterable(shortcuts)
 names = dict([(row[1], row[0]) for row in opcodes])
-
-
-def table(column):
-    by_number = dict([(row[1], int(column(row))) for row in opcodes])
-    return ''.join([chr(by_number.get(i, 0)) for i in range(256)])
-
-
-runs_code = table(lambda row: row[2])
-named_locals = table(lambda row: row[3])
-popped = table(lambda row: row[4])
-popped_per_oparg = table(lambda row: row[5])
-keeps_frame = table(lambda row: row[0] in ('YIELD_VALUE', 'RETURN_GENERATOR'))
-ends_frame = table(lambda row: row[0] == 'RETURN_VALUE')
 
 
 def location(pc, code):
@@ -50,19 +36,6 @@ def run_shortcut(op, held, code, tstate, pc, oparg):
     return DECLINED
 
 
-def expose(held, op, oparg):
-    if ord(named_locals[op]) == 2:
-        held.expose_local(oparg >> 4)
-        held.expose_local(oparg & 15)
-    elif ord(named_locals[op]) == 1:
-        held.expose_local(oparg)
-    reach_host(held, held.depth - ord(popped[op]) - oparg * ord(popped_per_oparg[op]), ord(runs_code[op]) != 0)
-    if ord(keeps_frame[op]):
-        held.complete()
-    elif ord(ends_frame[op]):
-        held.abandon()
-
-
 def interpret(code, tstate, pc, held):
     held = jit.hint(held, access_directly=True)
     while True:
@@ -78,14 +51,14 @@ def interpret(code, tstate, pc, held):
         target = DECLINED
         if jit.we_are_jitted() or check.shortcuts:
             if check.shortcuts:
-                check.before()
+                check.before(held)
             target = run_shortcut(op, held, code, tstate, pc + 1, oparg)
             if target == DECLINED:
                 if check.shortcuts:
-                    check.declined(op)
-                expose(held, op, oparg)
+                    check.declined(held, op)
+                held.complete()
         else:
-            held.leave()
+            held.complete()
         if target == LEFT:
             return held.peek(1)
         if target < 0:
@@ -93,9 +66,7 @@ def interpret(code, tstate, pc, held):
                 next_instr = jit.promote(returned(frame, tstate, code.start + 2 * (pc + 4)))
             else:
                 next_instr = jit.promote(run_body(op, frame, tstate, code.start + 2 * pc, oparg))
-                check.body(op)
             if next_instr & 1:
-                held.complete()
                 next_instr = jit.promote(unwind(frame, tstate, next_instr - 1))
             if next_instr == 0 or next_instr & 1:
                 return None

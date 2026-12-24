@@ -1,47 +1,35 @@
 from rpython.rlib import jit
 from rpython.rtyper.lltypesystem import lltype
 
-from rpycpython.held import Fresh, Ref, hole
-from rpycpython.numbers import count, known, known_word, leaf
-from rpycpython.raw import load
-from rpycpython.running import running
+from rpycpython.held import Ref
+from rpycpython.numbers import count, leaf
 
-report = leaf('report', [lltype.Signed, lltype.Signed], lltype.Void)
-hole_seen = leaf('hole_seen', [])
-SHORTCUT, BODY = 0, 1
+report = leaf('report', [lltype.Signed], lltype.Void)
 
 
 def words(held):
     words = []
     for i in range(held.depth):
-        word = load(held.slots, i)
-        if i >= held.stack:
-            value = held.values[i]
-            word = value.word if isinstance(value, Ref) else 1 if isinstance(value, Fresh) else word
+        word = held.local_word(i)
         words.append(word)
         words.append(count(word) if word & 3 != 3 and word & ~3 else 0)
     return words
 
 
 class Check(object):
-    _immutable_fields_ = ['holes?', 'shortcuts?']
-    holes = shortcuts = False
+    _immutable_fields_ = ['shortcuts?']
+    shortcuts = False
 
     def set(self, level):
-        known.fill()
-        self.holes = level >= 1
-        self.shortcuts = level >= 2
-        hole.word = known_word(6 if self.holes else 5)
+        self.shortcuts = level >= 1
 
     @jit.dont_look_inside
-    def before(self):
-        held = running.held()
+    def before(self, held):
         self.words = words(held)
         self.values = [held.values[i] for i in range(held.depth)]
 
     @jit.dont_look_inside
-    def declined(self, op):
-        held = running.held()
+    def declined(self, held, op):
         now = words(held)
         same = len(now) == len(self.words)
         if same:
@@ -49,14 +37,10 @@ class Check(object):
                 same = same and now[i] == self.words[i]
         for i in range(held.depth):
             value = held.values[i]
-            if value is not self.values[i] and not (i < held.stack and isinstance(value, Ref)):
+            if value is not self.values[i] and not isinstance(value, Ref):
                 same = False
         if not same:
-            report(SHORTCUT, op)
-
-    def body(self, op):
-        if self.holes and hole_seen() != 0:
-            report(BODY, op)
+            report(op)
 
 
 check = Check()

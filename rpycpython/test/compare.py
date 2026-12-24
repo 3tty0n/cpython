@@ -11,7 +11,7 @@ import unittest
 import warnings
 
 EAGER = 'threshold=30,function_threshold=40,trace_eagerness=5'
-MODES = {'host': None, 'guest': ('', 0), 'eager': (EAGER, 0), 'holes': (EAGER, 1), 'declines': ('', 2)}
+MODES = {'host': None, 'guest': ('', 0), 'eager': (EAGER, 0), 'declines': ('', 1)}
 
 
 def run_module(mode, name):

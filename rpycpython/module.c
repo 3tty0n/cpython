@@ -12,7 +12,6 @@ extern void (*guest_describe)(const char *text);
 extern void (*guest_check)(long level);
 
 static unsigned long owner_thread;
-static PyInterpreterState *owner_interpreter;
 static Py_ssize_t extra_index;
 static long guest_frames, host_frames, handed_over;
 
@@ -45,21 +44,10 @@ code_of(PyCodeObject *code)
     return adopted;
 }
 
-static int
-caller_is_shown(PyThreadState *tstate)
-{
-    if (running->frame != tstate->current_frame || running->object == running->frame->frame_obj) {
-        return 0;
-    }
-    begin(running->frame);
-    return 1;
-}
-
 void
 guest_hand_over(long frame, long tstate)
 {
     handed_over++;
-    guest_complete();
     hand_over((_PyInterpreterFrame *)frame, (PyThreadState *)tstate);
 }
 
@@ -78,9 +66,6 @@ static PyObject *
 evaluate(PyThreadState *tstate, _PyInterpreterFrame *frame, int throwflag)
 {
     long code = 0;
-    if (running != NULL && (frame->frame_obj != NULL || caller_is_shown(tstate))) {
-        guest_complete();
-    }
     if (!throwflag && PyThread_get_thread_ident() == owner_thread && !is_monitored(frame)) {
         code = code_of(_PyFrame_GetCode(frame));
     }
@@ -138,22 +123,16 @@ guest_unwind(long frame_word, long tstate, long next_instr)
     return (long)next;
 }
 
-static PyObject sentinel;
-static PyTypeObject Hidden = {PyVarObject_HEAD_INIT(NULL, 0) "hidden", sizeof(PyObject)};
 static long violations;
 
 long
 guest_known_word(long which)
 {
-    PyObject *known[] = {(PyObject *)&PyLong_Type, (PyObject *)&PyFloat_Type, Py_True, Py_False, Py_None, NULL, NULL,
+    PyObject *known[] = {(PyObject *)&PyLong_Type, (PyObject *)&PyFloat_Type, Py_True, Py_False, Py_None,
                          (PyObject *)&PyFunction_Type, (PyObject *)&PyList_Type, (PyObject *)&PyTuple_Type,
                          (PyObject *)&PyUnicode_Type, (PyObject *)&PyRangeIter_Type, (PyObject *)&PyType_Type,
                          (PyObject *)&PyMethod_Type};
-    if (which == 5 || which == 6) {
-        hole = which == 5 ? PyStackRef_NULL.bits : (uintptr_t)&sentinel | Py_TAG_REFCNT;
-        return (long)hole;
-    }
-    return which < 2 || which >= 7 ? (long)known[which] : (long)PyStackRef_FromPyObjectSteal(known[which]).bits;
+    return which < 2 || which >= 5 ? (long)known[which] : (long)PyStackRef_FromPyObjectSteal(known[which]).bits;
 }
 
 long
@@ -356,54 +335,12 @@ guest_order(long values, long index)
     _PyDictValues_AddToInsertionOrder((PyDictValues *)values, index);
 }
 
-long
-guest_hole_seen(void)
-{
-    int seen = Py_REFCNT(&sentinel) != 1 << 20;
-    Py_SET_REFCNT(&sentinel, 1 << 20);
-    return seen;
-}
-
 void
-guest_report(long kind, long op)
+guest_report(long op)
 {
     violations++;
-    fprintf(stderr, "check: %s %s in %s\n", kind ? "a hole was read in" : "a declined shortcut changed something:",
-            _PyOpcode_OpName[op], PyUnicode_AsUTF8(_PyFrame_GetCode(running->frame)->co_qualname));
-}
-
-static void
-show_frames(void)
-{
-    if (running != NULL && PyInterpreterState_Get() == owner_interpreter) {
-        guest_complete();
-    }
-}
-
-typedef PyObject *(*Reader)(void *, void *, void *, void *);
-#define CALLER_READERS(F) F(locals) F(vars) F(dir) F(eval) F(exec)
-#define READER(name) \
-    static Reader read_##name; \
-    static PyObject * \
-    show_and_##name(void *module, void *args, void *count, void *names) \
-    { \
-        show_frames(); \
-        return read_##name(module, args, count, names); \
-    }
-CALLER_READERS(READER)
-
-static int
-audit(const char *event, PyObject *args, void *unused)
-{
-    int frame = strcmp(event, "sys._getframe") == 0 || strcmp(event, "sys._current_frames") == 0;
-    if (!frame && strcmp(event, "object.__getattr__") == 0) {
-        const char *name = PyUnicode_AsUTF8(PyTuple_GET_ITEM(args, 1));
-        frame = name != NULL && strstr(name, "_frame") != NULL;
-    }
-    if (frame) {
-        show_frames();
-    }
-    return 0;
+    fprintf(stderr, "check: a declined shortcut changed something: %s in %s\n", _PyOpcode_OpName[op],
+            PyUnicode_AsUTF8(_PyFrame_GetCode(running->frame)->co_qualname));
 }
 
 static PyObject *
@@ -473,23 +410,11 @@ PyMODINIT_FUNC
 PyInit_rpycpython(void)
 {
     owner_thread = PyThread_get_thread_ident();
-    owner_interpreter = PyInterpreterState_Get();
     extra_index = PyUnstable_Eval_RequestCodeExtraIndex(drop);
     if (extra_index < 0) {
         PyErr_SetString(PyExc_ImportError, "no free slot in code objects");
         return NULL;
     }
-    if (PyType_Ready(&Hidden) < 0 || PySys_AddAuditHook(audit, NULL) < 0) {
-        return NULL;
-    }
-    Py_SET_TYPE(&sentinel, &Hidden);
-    Py_SET_REFCNT(&sentinel, 1 << 20);
-#define SHOW_FIRST(name) { \
-        PyMethodDef *method = ((PyCFunctionObject *)PyDict_GetItemString(PyEval_GetBuiltins(), #name))->m_ml; \
-        read_##name = (Reader)method->ml_meth; \
-        method->ml_meth = (PyCFunction)show_and_##name; \
-    }
-    CALLER_READERS(SHOW_FIRST)
     rpython_startup_code();
     guest_start();
     return PyModule_Create(&definition);

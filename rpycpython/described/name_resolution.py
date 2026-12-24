@@ -9,7 +9,7 @@ from rpycpython.groups import DECLINED, group
 from rpycpython.held import Ref
 from rpycpython.host import functions, internals
 from rpycpython.numbers import owned, retain_counted
-from rpycpython.raw import load, store
+from rpycpython.raw import load, load_frame, store
 
 describes = group('name_resolution')
 host_binding = functions('guest_binding', [lltype.Signed] * 3, lltype.Signed, raises=False)
@@ -101,7 +101,7 @@ def store_deref(held, code, tstate, pc, oparg):
 @describes('COPY_FREE_VARS')
 @jit.unroll_safe
 def copy_free_vars(held, code, tstate, pc, oparg):
-    closure = load(load(held.frame, layout['FUNCTION']) & ~3, layout['CLOSURE'])
+    closure = load(load_frame(held.frame, layout['FUNCTION']) & ~3, layout['CLOSURE'])
     for i in range(oparg):
         held.set_local(code.locals - oparg + i, Ref(owned(load(closure, layout['ITEMS'] + i) | 1)))
     return pc

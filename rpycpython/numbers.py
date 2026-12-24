@@ -1,7 +1,7 @@
 from rpython.rtyper.lltypesystem import lltype, rffi
 from rpython.rtyper.tool import rffi_platform
 
-from rpycpython.held import Fresh, Ref, hole
+from rpycpython.held import Fresh, Ref
 from rpycpython.host import functions, internals
 from rpycpython.raw import load
 
@@ -44,12 +44,11 @@ class Known(object):
     def fill(self):
         if self.true != 0:
             return
-        hole.word = known_word(5)
         self.int_type, self.float_type = known_word(0), known_word(1)
         self.true, self.false, self.none = known_word(2), known_word(3), known_word(4)
-        self.function_type, self.list_type, self.tuple_type = known_word(7), known_word(8), known_word(9)
-        self.text_type, self.range_type = known_word(10), known_word(11)
-        self.type_type, self.method_type = known_word(12), known_word(13)
+        self.function_type, self.list_type, self.tuple_type = known_word(5), known_word(6), known_word(7)
+        self.text_type, self.range_type = known_word(8), known_word(9)
+        self.type_type, self.method_type = known_word(10), known_word(11)
 
 
 known = Known()

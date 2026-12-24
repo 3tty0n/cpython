@@ -4,7 +4,7 @@ from rpycpython.groups import DECLINED, group, numbers
 from rpycpython.held import Ref
 from rpycpython.host import internals
 from rpycpython.numbers import Float, Int, drop, droppable, known, number
-from rpycpython.raw import load
+from rpycpython.raw import load, load_thread
 
 describes = group('control_flow')
 
@@ -73,7 +73,7 @@ def jump_forward(held, code, tstate, pc, oparg):
 
 @describes('JUMP_BACKWARD')
 def jump_backward(held, code, tstate, pc, oparg):
-    if load(tstate, layout['BREAKER']) & layout['EVENTS']:
+    if load_thread(tstate, layout['BREAKER']) & layout['EVENTS']:
         return DECLINED
     return pc + 1 - oparg
 

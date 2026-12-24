@@ -48,7 +48,6 @@
     { \
         COUNT(op); \
         begin((_PyInterpreterFrame *)frame); \
-        show_caller((_PyInterpreterFrame *)frame, op, (int)oparg); \
         return (long)run_##op((_PyInterpreterFrame *)frame, _PyFrame_GetStackPointer((_PyInterpreterFrame *)frame), \
                               (PyThreadState *)tstate, (_Py_CODEUNIT *)next_instr, (int)oparg); \
     } \
@@ -71,19 +70,15 @@ typedef struct Activation {
     _PyEntryFrame entry;
     struct Activation *outer;
     _PyInterpreterFrame *frame;
-    PyFrameObject *object;
     int failed;
 } Activation;
 
 static Activation *running;
-static uintptr_t hole;
-extern void (*guest_complete)(void);
 
 static inline void
 begin(_PyInterpreterFrame *frame)
 {
     running->frame = frame;
-    running->object = frame->frame_obj;
 }
 
 static _Py_CODEUNIT *
@@ -94,16 +89,6 @@ failed(_PyInterpreterFrame *frame, _PyStackRef *stack_pointer, _Py_CODEUNIT *nex
     }
     running->failed = label;
     return (_Py_CODEUNIT *)((uintptr_t)next_instr | 1);
-}
-
-static inline void
-show_caller(_PyInterpreterFrame *frame, int op, int oparg)
-{
-    int is_super = op == LOAD_SUPER_ATTR ? !(oparg & 2) :
-        op == CALL && PyStackRef_AsPyObjectBorrow(frame->stackpointer[-oparg - 2]) == (PyObject *)&PySuper_Type;
-    if ((op == CALL_INTRINSIC_1 && oparg == INTRINSIC_IMPORT_STAR) || (is_super && frame->localsplus[0].bits == hole)) {
-        guest_complete();
-    }
 }
 
 static int
@@ -136,7 +121,6 @@ next_instruction(_PyInterpreterFrame *frame, _PyStackRef *stack_pointer, PyThrea
     }
     frame->instr_ptr = next_instr;
     if (is_monitored(frame)) {
-        guest_complete();
         hand_over(frame, tstate);
         return NULL;
     }

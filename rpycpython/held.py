@@ -1,6 +1,9 @@
 from rpython.rlib import jit
 
-from rpycpython.raw import load, store
+from rpycpython.host import layout
+from rpycpython.raw import load_frame, store_frame
+
+EMPTY = 1
 
 
 class Value(object):
@@ -21,54 +24,47 @@ class Ref(Value):
         self.local = local
 
 
-class Hole(object):
-    _immutable_fields_ = ['word?']
-    word = 0
-
-
-hole = Hole()
-
-
 class Held(object):
     _virtualizable_ = ['values[*]', 'depth', 'touched']
-    outer = jit.vref_None
-    _immutable_fields_ = ['values', 'frame', 'slots', 'stack', 'stack_pointer', 'globals', 'builtins']
+    _immutable_fields_ = ['values', 'frame', 'globals', 'builtins']
 
-    def __init__(self, frame, slots, size, stack, stack_pointer, globals, builtins):
+    def __init__(self, frame, size, depth, globals, builtins):
         self = jit.hint(self, access_directly=True, fresh_virtualizable=True)
         self.values = [None] * size
-        self.depth = stack
+        self.depth = depth
         self.touched = False
         self.frame = frame
-        self.slots = slots
-        self.stack = stack
-        self.stack_pointer = stack_pointer
         self.globals = globals
         self.builtins = builtins
 
     def sync(self):
-        self.depth = jit.promote((load(self.stack_pointer, 0) - self.slots) >> 3)
+        self.depth = jit.promote((load_frame(self.frame, layout['STACK_POINTER']) - self.frame >> 3) - layout['SLOTS'])
 
-    def first(self):
-        first = jit.promote(self.stack)
-        assert first >= 0
-        return first
+    def load(self, i):
+        return load_frame(self.frame, layout['SLOTS'] + i)
+
+    def store(self, i, word):
+        store_frame(self.frame, layout['SLOTS'] + i, word)
+
+    def set(self, i, value):
+        assert i >= 0
+        self.values[i] = value
+        self.touched = True
 
     def peek(self, n):
         i = self.depth - n
         assert i >= 0
         value = self.values[i]
-        return Ref(load(self.slots, i)) if value is None else value
+        return Ref(self.load(i)) if value is None else value
 
     def put(self, n, value):
-        i = self.depth - n
-        assert i >= 0
-        self.values[i] = value
-        self.touched = True
+        if isinstance(value, Ref):
+            self.store(self.depth - n, value.word)
+        self.set(self.depth - n, value)
 
     def pop(self):
         value = self.peek(1)
-        self.put(1, None)
+        self.set(self.depth - 1, None)
         self.depth -= 1
         return value
 
@@ -79,89 +75,60 @@ class Held(object):
     def local(self, i):
         assert i >= 0
         value = self.values[i]
-        return Ref(load(self.slots, i), None, i) if value is None else value
+        return Ref(self.load(i), None, i) if value is None else value
 
     def local_word(self, i):
         assert i >= 0
-        return hole.word if isinstance(self.values[i], Fresh) else load(self.slots, i)
+        return EMPTY if isinstance(self.values[i], Fresh) else self.load(i)
 
     def set_local(self, i, value):
-        assert i >= 0
         if isinstance(value, Ref):
-            store(self.slots, i, value.word)
+            self.store(i, value.word)
             value = Ref(value.word, value.content, i) if value.content is not None else None
-        elif not isinstance(self.values[i], Fresh):
-            store(self.slots, i, hole.word)
-        self.values[i] = value
-        self.touched = True
+        self.set(i, value)
 
     def learn(self, ref, content):
-        i = ref.local
-        if i >= 0:
-            self.values[i] = Ref(ref.word, content, i)
-            self.touched = True
+        if ref.local >= 0:
+            self.set(ref.local, Ref(ref.word, content, ref.local))
 
     @jit.unroll_safe
-    def write(self, i):
-        assert i >= 0
-        value = self.values[i]
+    def box(self, value):
+        owners = 0
+        for i in range(self.depth):
+            if self.values[i] is value:
+                owners += 1
+        word = value.box(owners)
+        for i in range(self.depth):
+            if self.values[i] is value:
+                self.store(i, word)
+                self.values[i] = Ref(word, value, i)
+
+    def boxed(self, n):
+        value = self.peek(n)
         if isinstance(value, Fresh):
-            owners = 0
-            for j in range(self.depth):
-                if self.values[j] is value:
-                    owners += 1
-            word = value.box(owners)
-            for j in range(self.depth):
-                if self.values[j] is value:
-                    store(self.slots, j, word)
-                    self.values[j] = Ref(word, value, j) if j < self.first() else None
-        elif isinstance(value, Ref) and i >= self.first():
-            store(self.slots, i, value.word)
-            self.values[i] = None
+            self.box(value)
+            value = self.peek(n)
+        assert isinstance(value, Ref)
+        return value.word
 
     @jit.unroll_safe
-    def settle(self, i):
-        assert i >= 0
-        value = self.values[i]
+    def settle(self, n):
+        value = self.peek(n)
         if isinstance(value, Fresh):
-            for j in range(self.depth):
-                if j != i and self.values[j] is value:
-                    self.write(i)
+            for i in range(self.depth):
+                if i != self.depth - n and self.values[i] is value:
+                    self.box(value)
                     return
-
-    @jit.unroll_safe
-    def expose(self, visible):
-        for i in range(self.first(), self.depth):
-            if i >= visible or isinstance(self.values[i], Ref):
-                self.write(i)
-            elif self.values[i] is not None:
-                store(self.slots, i, hole.word)
-        store(self.stack_pointer, 0, self.slots + 8 * self.depth)
-
-    def expose_local(self, i):
-        assert i >= 0
-        self.write(i)
-        self.values[i] = None
-
-    @jit.unroll_safe
-    def knows_locals(self):
-        for i in range(self.first()):
-            if self.values[i] is not None:
-                return True
-        return False
 
     @jit.unroll_safe
     def complete(self):
         if self.touched:
             for i in range(self.depth):
-                self.write(i)
+                value = self.values[i]
+                if isinstance(value, Fresh):
+                    self.box(value)
                 self.values[i] = None
+            stack_pointer = self.frame + 8 * (layout['SLOTS'] + self.depth)
+            jit.forget_raw_from(stack_pointer)
+            store_frame(self.frame, layout['STACK_POINTER'], stack_pointer)
             self.touched = False
-
-    def abandon(self):
-        self.touched = False
-
-    def leave(self):
-        if self.touched:
-            store(self.stack_pointer, 0, self.slots + 8 * self.depth)
-            self.complete()

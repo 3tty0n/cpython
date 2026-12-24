@@ -1,28 +1,26 @@
 from rpython.rlib import jit
 from rpython.rtyper.lltypesystem import lltype, rffi
 
-WORDS = lltype.Ptr(lltype.Array(lltype.Signed, hints={'nolength': True, 'cache_raw_reads': True}))
-FIXED = lltype.Ptr(lltype.Array(lltype.Signed, hints={'nolength': True, 'immutable': True}))
-INTS = lltype.Ptr(lltype.Array(rffi.INT, hints={'nolength': True, 'cache_raw_reads': True}))
+
+def memory(ITEM, **hints):
+    POINTER = lltype.Ptr(lltype.Array(ITEM, hints=dict(hints, nolength=True)))
+
+    def load(address, index):
+        return rffi.cast(lltype.Signed, rffi.cast(POINTER, address)[index])
+
+    def store(address, index, word):
+        rffi.cast(POINTER, address)[index] = rffi.cast(ITEM, word)
+
+    return load, store
 
 
-def load(address, index):
-    return rffi.cast(WORDS, address)[index]
+load, store = memory(lltype.Signed, cache_raw_reads=True)
+load_int, store_int = memory(rffi.INT, cache_raw_reads=True)
+load_constant, _ = memory(lltype.Signed, immutable=True)
+load_frame, store_frame = memory(lltype.Signed, delayed_writes='frame')
+load_thread, store_thread = memory(lltype.Signed, delayed_writes='thread')
+load_thread_int, store_thread_int = memory(rffi.INT, delayed_writes='thread')
 
 
 def load_fixed(address, index):
-    if jit.isconstant(address):
-        return rffi.cast(FIXED, address)[index]
-    return load(address, index)
-
-
-def store(address, index, word):
-    rffi.cast(WORDS, address)[index] = word
-
-
-def load_int(address, index):
-    return rffi.cast(lltype.Signed, rffi.cast(INTS, address)[index])
-
-
-def store_int(address, index, number):
-    rffi.cast(INTS, address)[index] = rffi.cast(rffi.INT, number)
+    return load_constant(address, index) if jit.isconstant(address) else load(address, index)
