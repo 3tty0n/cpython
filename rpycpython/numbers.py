@@ -1,0 +1,125 @@
+from rpython.rtyper.lltypesystem import lltype, rffi
+from rpython.rtyper.tool import rffi_platform
+
+from rpycpython.held import Fresh, Ref, hole, load
+from rpycpython.host import functions, headers
+
+
+class CConfig(object):
+    _compilation_info_ = headers.merge(headers.__class__(
+        pre_include_bits=['#define Py_BUILD_CORE 1'], includes=['Python.h', 'pycore_long.h', 'pycore_stackref.h']))
+    TYPE = rffi_platform.ConstantInteger('offsetof(PyObject, ob_type) / 8')
+    TAG = rffi_platform.ConstantInteger('offsetof(PyLongObject, long_value.lv_tag) / 8')
+    DIGITS = rffi_platform.ConstantInteger('offsetof(PyLongObject, long_value.ob_digit) / 8')
+    SIZE_SHIFT = rffi_platform.ConstantInteger('_PyLong_NON_SIZE_BITS')
+    FLOAT = rffi_platform.ConstantInteger('offsetof(PyFloatObject, ob_fval) / 8')
+    COUNTS_TOTAL = rffi_platform.Defined('Py_REF_DEBUG')
+
+
+layout = rffi_platform.configure(CConfig)
+DIGIT = 0x3fffffff
+DOUBLES = lltype.Ptr(lltype.Array(lltype.Float, hints={'nolength': True, 'cache_raw_reads': True}))
+COUNTS = rffi.CArrayPtr(rffi.INT)
+
+
+def leaf(name, args, result=lltype.Signed):
+    return functions('guest_' + name, args, result, random_effects_on_gcobjs=False, host_collects=False)
+
+
+box_int = leaf('box_int', [lltype.Signed, lltype.Signed])
+box_float = leaf('box_float', [lltype.Float, lltype.Signed])
+release = leaf('release', [lltype.Signed], lltype.Void)
+retain_counted = leaf('retain_counted', [lltype.Signed], lltype.Void)
+known_word = leaf('known_word', [lltype.Signed])
+
+
+class Known(object):
+    _immutable_fields_ = ['int_type?', 'float_type?', 'true?', 'false?', 'none?']
+    int_type = float_type = true = false = none = 0
+
+    def fill(self):
+        if self.true != 0:
+            return
+        hole.word = known_word(5)
+        self.int_type, self.float_type = known_word(0), known_word(1)
+        self.true, self.false, self.none = known_word(2), known_word(3), known_word(4)
+
+
+known = Known()
+
+
+class Int(Fresh):
+    _immutable_fields_ = ['value']
+
+    def __init__(self, value):
+        self.value = value
+
+    def box(self, owners):
+        return box_int(self.value, owners)
+
+
+class Float(Fresh):
+    _immutable_fields_ = ['value']
+
+    def __init__(self, value):
+        self.value = value
+
+    def box(self, owners):
+        return box_float(self.value, owners)
+
+
+def read_number(word):
+    address = word & ~3
+    kind = load(address, layout['TYPE'])
+    if kind == known.int_type:
+        tag = load(address, layout['TAG'])
+        size = tag >> layout['SIZE_SHIFT']
+        if size <= 2:
+            digits = load(address, layout['DIGITS'])
+            value = digits & DIGIT
+            if size == 2:
+                value |= (digits >> 32 & DIGIT) << 30
+            return Int(value * (1 - (tag & 3)))
+    elif kind == known.float_type:
+        return Float(rffi.cast(DOUBLES, address)[layout['FLOAT']])
+    return None
+
+
+def number(held, value):
+    if isinstance(value, Ref):
+        if value.content is not None:
+            return value.content
+        content = read_number(value.word)
+        if content is not None:
+            held.learn(value, content)
+        return content
+    return value
+
+
+def count(word):
+    return rffi.cast(lltype.Signed, rffi.cast(COUNTS, word & ~3)[0])
+
+
+def is_shared(word):
+    return word & 1 != 0 or count(word) != 1
+
+
+def droppable(word):
+    return is_shared(word) or read_number(word) is not None
+
+
+def retain(word):
+    if word & 1 == 0:
+        if layout['COUNTS_TOTAL']:
+            retain_counted(word)
+        else:
+            rffi.cast(COUNTS, word)[0] = rffi.cast(rffi.INT, count(word) + 1)
+
+
+def drop(word):
+    if word & 1 == 0:
+        owners = count(word)
+        if owners == 1 or layout['COUNTS_TOTAL']:
+            release(word)
+        else:
+            rffi.cast(COUNTS, word)[0] = rffi.cast(rffi.INT, owners - 1)

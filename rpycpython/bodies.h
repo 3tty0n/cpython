@@ -38,13 +38,16 @@
 #define JUMP_TO_PREDICTED(name) UNREACHED()
 
 #define PARAMS _PyInterpreterFrame *frame, _PyStackRef *stack_pointer, PyThreadState *tstate, _Py_CODEUNIT *next_instr, int oparg
-#define LABEL(name) __attribute__((unused)) static _Py_CODEUNIT *label_##name(PARAMS)
-#define JUMP_TO_LABEL(name) return label_##name(frame, stack_pointer, tstate, next_instr, oparg)
+#define LABELS(F) F(pop_2_error) F(pop_1_error) F(error) F(exception_unwind) F(exit_unwind) F(exit_unwind_notrace) F(start_frame) F(stop_tracing)
+#define LABEL(name) __attribute__((unused)) static _Py_CODEUNIT *label_##name(PARAMS, int in_label)
+#define JUMP_TO_LABEL(name) \
+    return in_label ? label_##name(frame, stack_pointer, tstate, next_instr, oparg, 1) : failed(frame, stack_pointer, next_instr, FAILED_##name)
 #define TARGET(op) \
     static inline _Py_CODEUNIT *run_##op(PARAMS); \
     __attribute__((visibility("hidden"))) long body_##op(long frame, long tstate, long next_instr, long oparg) \
     { \
         COUNT(op); \
+        show_caller((_PyInterpreterFrame *)frame, op, (int)oparg); \
         return (long)run_##op((_PyInterpreterFrame *)frame, _PyFrame_GetStackPointer((_PyInterpreterFrame *)frame), \
                               (PyThreadState *)tstate, (_Py_CODEUNIT *)next_instr, (int)oparg); \
     } \
@@ -58,14 +61,59 @@ static long counts[256];
 #define COUNT(op) ((void)0)
 #endif
 
-LABEL(pop_2_error);
-LABEL(pop_1_error);
-LABEL(error);
-LABEL(exception_unwind);
-LABEL(exit_unwind);
-LABEL(exit_unwind_notrace);
-LABEL(start_frame);
-LABEL(stop_tracing);
+#define FAILED(name) FAILED_##name,
+enum {in_label = 0, LABELS(FAILED)};
+#define FORWARD(name) LABEL(name);
+LABELS(FORWARD)
+
+typedef struct Activation {
+    _PyEntryFrame entry;
+    struct Activation *outer;
+    _PyInterpreterFrame *frame;
+    int failed, shown;
+} Activation;
+
+static Activation *running;
+static uintptr_t hole;
+extern void (*guest_complete)(void);
+
+static _Py_CODEUNIT *
+failed(_PyInterpreterFrame *frame, _PyStackRef *stack_pointer, _Py_CODEUNIT *next_instr, int label)
+{
+    _PyFrame_SetStackPointer(frame, stack_pointer);
+    running->failed = label;
+    return (_Py_CODEUNIT *)((uintptr_t)next_instr | 1);
+}
+
+static PyObject *caller_readers[5];
+
+static inline int
+reads_caller(PyObject *callable)
+{
+    int found = 0;
+    for (int i = 0; callable != NULL && i < 5; i++) {
+        found |= callable == caller_readers[i];
+    }
+    return found;
+}
+
+static inline void
+show_caller(_PyInterpreterFrame *frame, int op, int oparg)
+{
+    PyObject *callable = NULL;
+    if (op == CALL || op == CALL_KW || op == CALL_FUNCTION_EX) {
+        callable = PyStackRef_AsPyObjectBorrow(frame->stackpointer[op == CALL ? -oparg - 2 : op == CALL_KW ? -oparg - 3 : -4]);
+    }
+    if ((op == LOAD_SUPER_ATTR && !(oparg & 2)) || callable == (PyObject *)&PySuper_Type) {
+        if (frame->localsplus[0].bits != hole) {
+            return;
+        }
+    }
+    else if (op == CALL_INTRINSIC_1 ? oparg != INTRINSIC_IMPORT_STAR : !reads_caller(callable)) {
+        return;
+    }
+    guest_complete();
+}
 
 static int
 is_monitored(_PyInterpreterFrame *frame)
@@ -97,6 +145,7 @@ next_instruction(_PyInterpreterFrame *frame, _PyStackRef *stack_pointer, PyThrea
     }
     frame->instr_ptr = next_instr;
     if (is_monitored(frame)) {
+        guest_complete();
         hand_over(frame, tstate);
         return NULL;
     }

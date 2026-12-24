@@ -8,8 +8,13 @@ from rpython.rlib.entrypoint import entrypoint_lowlevel
 from rpython.rlib.hoststubs import Envelope
 from rpython.rtyper.lltypesystem import rffi
 
-from rpycpython.host import stubs
+from rpycpython.check import check
+from rpycpython.groups import describe
+from rpycpython.held import Held
+from rpycpython.host import layout, stubs
 from rpycpython.interp import Code, interpret
+from rpycpython.numbers import known
+from rpycpython.running import running
 
 
 class Codes(object):
@@ -21,8 +26,8 @@ class Codes(object):
 codes = Codes()
 
 
-def adopt(start, text, size):
-    code = Code(start, rffi.charpsize2str(text, size))
+def adopt(start, text, length, size, stack, consts, constants):
+    code = Code(start, rffi.charpsize2str(text, length), size, stack, consts, constants)
     if codes.free:
         index = codes.free.pop()
         codes.all[index] = code
@@ -39,8 +44,33 @@ def drop(index):
 
 def evaluate(index, frame, tstate, next_instr):
     code = codes.all[index]
-    interpret(code, frame, tstate, (next_instr - code.start) >> 1)
+    known.fill()
+    held = Held(frame + layout['SLOTS'], code.size, code.stack, frame + layout['STACK_POINTER'], running.held)
+    held.sync()
+    running.held = held
+    try:
+        interpret(code, frame, tstate, (next_instr - code.start) >> 1, held)
+    except Exception:
+        held.complete()
+        raise
+    finally:
+        running.held = held.outer
     return 0
+
+
+def complete():
+    held = running.held
+    while held is not None:
+        held.complete()
+        held = held.outer
+
+
+def set_groups(text):
+    describe(rffi.charp2str(text))
+
+
+def set_check(level):
+    check.set(level)
 
 
 def set_param(text):
@@ -54,10 +84,13 @@ def nothing(e):
 
 failure = Envelope(report=nothing, failed=1)
 installs = [
-    stubs.callback('adopt', 'long start, str text, long size', 'long')(adopt),
+    stubs.callback('adopt', 'long start, str text, long length, long size, long stack, long consts, long constants', 'long')(adopt),
     stubs.callback('drop', 'long code', 'void')(drop),
     stubs.callback('evaluate', 'long code, long frame, long tstate, long next_instr', 'long',
                    calls_host=True)(evaluate, failure),
+    stubs.callback('complete', '', 'void')(complete),
+    stubs.callback('describe', 'str text', 'void')(set_groups),
+    stubs.callback('check', 'long level', 'void')(set_check),
     stubs.callback('set_param', 'str text', 'long')(set_param, failure)]
 
 
