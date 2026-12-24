@@ -170,9 +170,17 @@ guest_box_float(double value, long owners)
 }
 
 void
-guest_release(long word)
+guest_deallocate(long word)
 {
-    Py_DECREF((PyObject *)word);
+    _Py_Dealloc((PyObject *)word);
+}
+
+void
+guest_add_total(long delta)
+{
+#ifdef Py_REF_DEBUG
+    delta > 0 ? _Py_INCREF_IncRefTotal() : _Py_DECREF_DecRefTotal();
+#endif
 }
 
 void

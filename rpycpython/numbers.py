@@ -1,9 +1,10 @@
+from rpython.rlib.hostcounts import count_down, count_up, is_last_count
 from rpython.rtyper.lltypesystem import lltype, rffi
 from rpython.rtyper.tool import rffi_platform
 
 from rpycpython.held import Fresh, Ref
 from rpycpython.host import functions, internals
-from rpycpython.raw import load
+from rpycpython.raw import load, load_int
 
 
 class CConfig(object):
@@ -20,7 +21,6 @@ class CConfig(object):
 layout = rffi_platform.configure(CConfig)
 DIGIT = 0x3fffffff
 DOUBLES = lltype.Ptr(lltype.Array(lltype.Float, hints={'nolength': True, 'cache_raw_reads': True}))
-COUNTS = rffi.CArrayPtr(rffi.INT)
 
 
 def leaf(name, args, result=lltype.Signed):
@@ -29,7 +29,8 @@ def leaf(name, args, result=lltype.Signed):
 
 box_int = leaf('box_int', [lltype.Signed, lltype.Signed])
 box_float = leaf('box_float', [lltype.Float, lltype.Signed])
-release = leaf('release', [lltype.Signed], lltype.Void)
+deallocate = leaf('deallocate', [lltype.Signed], lltype.Void)
+add_total = leaf('add_total', [lltype.Signed], lltype.Void)
 retain_counted = leaf('retain_counted', [lltype.Signed], lltype.Void)
 constant = leaf('constant', [lltype.Signed, lltype.Signed])
 known_word = leaf('known_word', [lltype.Signed])
@@ -103,11 +104,11 @@ def number(held, value):
 
 
 def count(word):
-    return rffi.cast(lltype.Signed, rffi.cast(COUNTS, word & ~3)[0])
+    return load_int(word & ~3, 0)
 
 
 def is_shared(word):
-    return word & 1 != 0 or count(word) != 1
+    return word & 1 != 0 or not is_last_count(word)
 
 
 def droppable(word):
@@ -116,19 +117,17 @@ def droppable(word):
 
 def retain(word):
     if word & 1 == 0:
+        count_up(word)
         if layout['COUNTS_TOTAL']:
-            retain_counted(word)
-        else:
-            rffi.cast(COUNTS, word)[0] = rffi.cast(rffi.INT, count(word) + 1)
+            add_total(1)
 
 
 def drop(word):
     if word & 1 == 0:
-        owners = count(word)
-        if owners == 1 or layout['COUNTS_TOTAL']:
-            release(word)
-        else:
-            rffi.cast(COUNTS, word)[0] = rffi.cast(rffi.INT, owners - 1)
+        if layout['COUNTS_TOTAL']:
+            add_total(-1)
+        if count_down(word):
+            deallocate(word)
 
 
 def owned(word):
