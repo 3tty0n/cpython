@@ -16,7 +16,7 @@ extern long (*guest_set_param)(const char *text);
 enum {NOT_STARTED = 1};
 extern void (*guest_changed)(long scope, long name);
 
-static unsigned long owner_thread;
+static PyThreadState *owner;
 static Py_ssize_t extra_index;
 static long guest_frames, host_frames, handed_over;
 
@@ -29,10 +29,12 @@ drop(void *extra)
 static long
 code_of(PyCodeObject *code)
 {
-    void *extra = NULL;
-    PyUnstable_Code_GetExtra((PyObject *)code, extra_index, &extra);
-    if (extra != NULL) {
-        return (long)extra;
+    struct {
+        Py_ssize_t size;
+        void *all[];
+    } *extra = code->co_extra;
+    if (extra != NULL && extra->size > extra_index && extra->all[extra_index] != NULL) {
+        return (long)extra->all[extra_index];
     }
     PyObject *text = PyCode_GetCode(code);
     if (text == NULL) {
@@ -67,11 +69,30 @@ guest_returned(long frame_word, long tstate_word, long next_instr)
                   next_instruction(frame, stack_pointer, tstate, (_Py_CODEUNIT *)next_instr));
 }
 
+static inline void
+enter(Activation *here, PyThreadState *tstate, _PyInterpreterFrame *frame)
+{
+    _PyInterpreterFrame *entry = &here->entry.frame;
+    entry->f_executable = PyStackRef_None;
+    entry->previous = tstate->current_frame;
+    entry->instr_ptr = _PyFrame_GetBytecode(frame);
+    entry->stackpointer = here->entry.stack;
+    entry->owner = FRAME_OWNED_BY_INTERPRETER;
+    entry->visited = 0;
+    entry->return_offset = 0;
+#ifdef Py_DEBUG
+    entry->lltrace = 0;
+#endif
+    here->entry.stack[0] = PyStackRef_NULL;
+    here->outer = running;
+    here->frame = frame;
+}
+
 static PyObject *
 evaluate(PyThreadState *tstate, _PyInterpreterFrame *frame, int throwflag)
 {
     long code = 0;
-    if (!throwflag && PyThread_get_thread_ident() == owner_thread && !is_monitored(frame)) {
+    if (!throwflag && tstate == owner && !is_monitored(frame)) {
         code = code_of(_PyFrame_GetCode(frame));
     }
     if (code == 0) {
@@ -83,19 +104,8 @@ evaluate(PyThreadState *tstate, _PyInterpreterFrame *frame, int throwflag)
         return NULL;
     }
     guest_frames++;
-    Activation here = {
-        .entry.frame = {
-            .f_executable = PyStackRef_None,
-            .f_funcobj = PyStackRef_None,
-            .previous = tstate->current_frame,
-            .instr_ptr = _PyFrame_GetBytecode(frame),
-            .stackpointer = here.entry.stack,
-            .owner = FRAME_OWNED_BY_INTERPRETER,
-        },
-        .entry.stack = {PyStackRef_NULL},
-        .outer = running,
-        .frame = frame,
-    };
+    Activation here;
+    enter(&here, tstate, frame);
     running = &here;
     frame->previous = &here.entry.frame;
     tstate->current_frame = frame;
@@ -423,7 +433,7 @@ PyInit_rpycpython(void)
     if (!is_known_host()) {
         return NULL;
     }
-    owner_thread = PyThread_get_thread_ident();
+    owner = PyThreadState_Get();
     extra_index = PyUnstable_Eval_RequestCodeExtraIndex(drop);
     if (extra_index < 0) {
         PyErr_SetString(PyExc_ImportError, "no free slot in code objects");
