@@ -25,7 +25,10 @@ def run_module(mode, name):
         if MODES[mode]:
             rpycpython.set_param(MODES[mode])
         rpycpython.enable(True)
-    suite = unittest.defaultTestLoader.loadTestsFromModule(importlib.import_module('test.' + name))
+    try:
+        suite = unittest.defaultTestLoader.loadTestsFromModule(importlib.import_module('test.' + name.removeprefix('test.')))
+    except unittest.SkipTest:
+        suite = unittest.TestSuite()
     result = unittest.TextTestRunner(stream=io.StringIO(), verbosity=0).run(suite)
     failed = sorted({re.sub('0x[0-9a-f]+', '', case.id()) for case, _ in result.failures + result.errors})
     stats = rpycpython.stats() if MODES[mode] is not None else {}
