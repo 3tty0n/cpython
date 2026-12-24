@@ -223,7 +223,8 @@ member_of(PyTypeObject *type, PyObject *name)
 {
     Member member = {.kind = OTHER, .settable = type->tp_setattro == PyObject_GenericSetAttr};
     PyObject *found = _PyType_Lookup(type, name);
-    if (type->tp_getattro != PyObject_GenericGetAttr) {
+    if (type->tp_getattro != PyObject_GenericGetAttr ||
+        (found != NULL && !_PyType_HasFeature(Py_TYPE(found), Py_TPFLAGS_IMMUTABLETYPE))) {
         return member;
     }
     if (found != NULL && Py_TYPE(found)->tp_descr_set != NULL) {
