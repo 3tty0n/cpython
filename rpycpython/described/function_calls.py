@@ -36,6 +36,8 @@ class CConfig(object):
     GLOBALS = rffi_platform.ConstantInteger('offsetof(PyFunctionObject, func_globals) / 8')
     BUILTINS = rffi_platform.ConstantInteger('offsetof(PyFunctionObject, func_builtins) / 8')
     DEFAULTS = rffi_platform.ConstantInteger('offsetof(PyFunctionObject, func_defaults) / 8')
+    METHOD_FUNCTION = rffi_platform.ConstantInteger('offsetof(PyMethodObject, im_func) / 8')
+    METHOD_SELF = rffi_platform.ConstantInteger('offsetof(PyMethodObject, im_self) / 8')
     INSTRUMENTED = rffi_platform.ConstantInteger('offsetof(PyCodeObject, _co_instrumentation_version) / 8')
     MONITORING = rffi_platform.ConstantInteger('offsetof(PyCodeObject, _co_monitoring) / 8')
     PREVIOUS = rffi_platform.ConstantInteger('offsetof(_PyInterpreterFrame, previous) / 8')
@@ -180,11 +182,17 @@ def call(held, code, tstate, pc, oparg):
         if target != DECLINED:
             drop(function.word)
         return target
-    called = code_of(callee)
-    given = oparg if alone else oparg + 1
-    if not accepts(callee, called, given, tstate):
+    bound = alone and callee != 0 and load_fixed(callee, objects['TYPE']) == known.method_type
+    word = load(callee, layout['METHOD_FUNCTION']) | 1 if bound else function.word
+    called = code_of(word & ~3)
+    given = oparg if alone and not bound else oparg + 1
+    if not accepts(word & ~3, called, given, tstate):
         return DECLINED
-    result = run(held, code, tstate, pc, oparg, function.word, called, given)
+    if bound:
+        word = owned(word)
+        held.put(oparg + 1, Ref(owned(load(callee, layout['METHOD_SELF']) | 1)))
+        drop(function.word)
+    result = run(held, code, tstate, pc, oparg, word, called, given)
     if result is None:
         return RETURNED
     held.push(result)
