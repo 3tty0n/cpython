@@ -10,6 +10,7 @@ extern void (*guest_describe)(const char *text);
 extern void (*guest_check)(long level);
 
 static unsigned long owner_thread;
+static PyInterpreterState *owner_interpreter;
 static Py_ssize_t extra_index;
 static long guest_frames, host_frames, handed_over;
 
@@ -193,6 +194,14 @@ guest_report(long kind, long op)
             _PyOpcode_OpName[op], PyUnicode_AsUTF8(_PyFrame_GetCode(running->frame)->co_qualname));
 }
 
+static void
+show_frames(void)
+{
+    if (running != NULL && PyInterpreterState_Get() == owner_interpreter) {
+        guest_complete();
+    }
+}
+
 typedef PyObject *(*Reader)(void *, void *, void *, void *);
 #define CALLER_READERS(F) F(locals) F(vars) F(dir) F(eval) F(exec)
 #define READER(name) \
@@ -200,7 +209,7 @@ typedef PyObject *(*Reader)(void *, void *, void *, void *);
     static PyObject * \
     show_and_##name(void *module, void *args, void *count, void *names) \
     { \
-        guest_complete(); \
+        show_frames(); \
         return read_##name(module, args, count, names); \
     }
 CALLER_READERS(READER)
@@ -208,16 +217,13 @@ CALLER_READERS(READER)
 static int
 audit(const char *event, PyObject *args, void *unused)
 {
-    if (running == NULL) {
-        return 0;
-    }
     int frame = strcmp(event, "sys._getframe") == 0 || strcmp(event, "sys._current_frames") == 0;
     if (!frame && strcmp(event, "object.__getattr__") == 0) {
         const char *name = PyUnicode_AsUTF8(PyTuple_GET_ITEM(args, 1));
         frame = name != NULL && strstr(name, "_frame") != NULL;
     }
     if (frame) {
-        guest_complete();
+        show_frames();
     }
     return 0;
 }
@@ -289,6 +295,7 @@ PyMODINIT_FUNC
 PyInit_rpycpython(void)
 {
     owner_thread = PyThread_get_thread_ident();
+    owner_interpreter = PyInterpreterState_Get();
     extra_index = PyUnstable_Eval_RequestCodeExtraIndex(drop);
     if (extra_index < 0) {
         PyErr_SetString(PyExc_ImportError, "no free slot in code objects");
