@@ -1,18 +1,17 @@
-from rpython.rtyper.lltypesystem import lltype, rffi
 from rpython.rtyper.tool import rffi_platform
 
 from rpycpython.groups import DECLINED, group, numbers
 from rpycpython.held import Ref
-from rpycpython.host import headers
+from rpycpython.host import internals
 from rpycpython.numbers import Float, Int, drop, droppable, known, number
+from rpycpython.raw import load
 
 describes = group('control_flow')
 
 
 class CConfig(object):
-    _compilation_info_ = headers.merge(headers.__class__(
-        pre_include_bits=['#define Py_BUILD_CORE 1'], includes=['Python.h', 'pycore_ceval.h']))
-    BREAKER = rffi_platform.ConstantInteger('offsetof(PyThreadState, eval_breaker)')
+    _compilation_info_ = internals('pycore_ceval.h')
+    BREAKER = rffi_platform.ConstantInteger('offsetof(PyThreadState, eval_breaker) / 8')
     EVENTS = rffi_platform.ConstantInteger('_PY_EVAL_EVENTS_MASK')
 
 
@@ -74,7 +73,7 @@ def jump_forward(held, code, tstate, pc, oparg):
 
 @describes('JUMP_BACKWARD')
 def jump_backward(held, code, tstate, pc, oparg):
-    if rffi.cast(rffi.CArrayPtr(lltype.Signed), tstate + layout['BREAKER'])[0] & layout['EVENTS']:
+    if load(tstate, layout['BREAKER']) & layout['EVENTS']:
         return DECLINED
     return pc + 1 - oparg
 

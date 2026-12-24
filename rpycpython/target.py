@@ -9,60 +9,44 @@ from rpython.rlib.hoststubs import Envelope
 from rpython.rtyper.lltypesystem import rffi
 
 from rpycpython.check import check
+from rpycpython.codes import Code, codes
+from rpycpython.described.function_calls import activation
 from rpycpython.groups import describe
-from rpycpython.held import Held
-from rpycpython.host import layout, stubs
-from rpycpython.interp import Code, interpret
+from rpycpython.held import Fresh, Ref
+from rpycpython.host import stubs
+from rpycpython.interp import interpret
 from rpycpython.numbers import known
 from rpycpython.running import running
 
 
-class Codes(object):
-    def __init__(self):
-        self.all = [None]
-        self.free = []
-
-
-codes = Codes()
-
-
-def adopt(start, text, length, size, stack, consts, constants):
-    code = Code(start, rffi.charpsize2str(text, length), size, stack, consts, constants)
-    if codes.free:
-        index = codes.free.pop()
-        codes.all[index] = code
-    else:
-        index = len(codes.all)
-        codes.all.append(code)
-    return index
+def adopt(address, text, length):
+    return codes.adopt(Code(address, rffi.charpsize2str(text, length)))
 
 
 def drop(index):
-    codes.all[index] = None
-    codes.free.append(index)
+    codes.drop(index)
 
 
 def evaluate(index, frame, tstate, next_instr):
     code = codes.all[index]
     known.fill()
-    held = Held(frame + layout['SLOTS'], code.size, code.stack, frame + layout['STACK_POINTER'], running.held)
+    held = activation(frame, code)
     held.sync()
-    running.held = held
+    running.enter(held)
     try:
-        interpret(code, frame, tstate, (next_instr - code.start) >> 1, held)
-    except Exception:
-        held.complete()
-        raise
+        result = interpret(code, tstate, (next_instr - code.start) >> 1, held)
     finally:
-        running.held = held.outer
-    return 0
+        running.leave(held)
+    if result is None:
+        return 0
+    if isinstance(result, Ref):
+        return result.word
+    assert isinstance(result, Fresh)
+    return result.box(1)
 
 
 def complete():
-    held = running.held
-    while held is not None:
-        held.complete()
-        held = held.outer
+    running.complete()
 
 
 def set_groups(text):
@@ -84,7 +68,7 @@ def nothing(e):
 
 failure = Envelope(report=nothing, failed=1)
 installs = [
-    stubs.callback('adopt', 'long start, str text, long length, long size, long stack, long consts, long constants', 'long')(adopt),
+    stubs.callback('adopt', 'long code, str text, long length', 'long')(adopt),
     stubs.callback('drop', 'long code', 'void')(drop),
     stubs.callback('evaluate', 'long code, long frame, long tstate, long next_instr', 'long',
                    calls_host=True)(evaluate, failure),

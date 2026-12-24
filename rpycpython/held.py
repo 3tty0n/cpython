@@ -1,15 +1,6 @@
 from rpython.rlib import jit
-from rpython.rtyper.lltypesystem import lltype, rffi
 
-WORDS = lltype.Ptr(lltype.Array(lltype.Signed, hints={'nolength': True, 'cache_raw_reads': True}))
-
-
-def load(address, index):
-    return rffi.cast(WORDS, address)[index]
-
-
-def store(address, index, word):
-    rffi.cast(WORDS, address)[index] = word
+from rpycpython.raw import load, store
 
 
 class Value(object):
@@ -40,16 +31,18 @@ hole = Hole()
 
 class Held(object):
     _virtualizable_ = ['values[*]', 'depth', 'touched']
-    _immutable_fields_ = ['values', 'slots', 'stack', 'stack_pointer', 'outer']
+    outer = jit.vref_None
+    _immutable_fields_ = ['values', 'frame', 'slots', 'stack', 'stack_pointer']
 
-    def __init__(self, slots, size, stack, stack_pointer, outer):
+    def __init__(self, frame, slots, size, stack, stack_pointer):
+        self = jit.hint(self, access_directly=True, fresh_virtualizable=True)
         self.values = [None] * size
-        self.depth = 0
+        self.depth = stack
         self.touched = False
+        self.frame = frame
         self.slots = slots
         self.stack = stack
         self.stack_pointer = stack_pointer
-        self.outer = outer
 
     def sync(self):
         self.depth = jit.promote((load(self.stack_pointer, 0) - self.slots) >> 3)
@@ -125,6 +118,16 @@ class Held(object):
             self.values[i] = None
 
     @jit.unroll_safe
+    def settle(self, i):
+        assert i >= 0
+        value = self.values[i]
+        if isinstance(value, Fresh):
+            for j in range(self.depth):
+                if j != i and self.values[j] is value:
+                    self.write(i)
+                    return
+
+    @jit.unroll_safe
     def expose(self, visible):
         for i in range(self.first(), self.depth):
             if i >= visible or isinstance(self.values[i], Ref):
@@ -152,6 +155,9 @@ class Held(object):
                 self.write(i)
                 self.values[i] = None
             self.touched = False
+
+    def abandon(self):
+        self.touched = False
 
     def leave(self):
         if self.touched:

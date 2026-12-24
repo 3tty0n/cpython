@@ -41,12 +41,13 @@
 #define LABELS(F) F(pop_2_error) F(pop_1_error) F(error) F(stop_tracing) F(exception_unwind) F(exit_unwind) F(exit_unwind_notrace) F(start_frame)
 #define LABEL(name) __attribute__((unused)) static _Py_CODEUNIT *label_##name(PARAMS, int in_label)
 #define JUMP_TO_LABEL(name) \
-    return in_label ? label_##name(frame, stack_pointer, tstate, next_instr, oparg, 1) : failed(frame, stack_pointer, next_instr, FAILED_##name)
+    return in_label && frame == running->frame ? label_##name(frame, stack_pointer, tstate, next_instr, oparg, 1) : failed(frame, stack_pointer, next_instr, FAILED_##name)
 #define TARGET(op) \
     static inline _Py_CODEUNIT *run_##op(PARAMS); \
     __attribute__((visibility("hidden"))) long body_##op(long frame, long tstate, long next_instr, long oparg) \
     { \
         COUNT(op); \
+        begin((_PyInterpreterFrame *)frame); \
         show_caller((_PyInterpreterFrame *)frame, op, (int)oparg); \
         return (long)run_##op((_PyInterpreterFrame *)frame, _PyFrame_GetStackPointer((_PyInterpreterFrame *)frame), \
                               (PyThreadState *)tstate, (_Py_CODEUNIT *)next_instr, (int)oparg); \
@@ -70,12 +71,20 @@ typedef struct Activation {
     _PyEntryFrame entry;
     struct Activation *outer;
     _PyInterpreterFrame *frame;
-    int failed, shown;
+    PyFrameObject *object;
+    int failed;
 } Activation;
 
 static Activation *running;
 static uintptr_t hole;
 extern void (*guest_complete)(void);
+
+static inline void
+begin(_PyInterpreterFrame *frame)
+{
+    running->frame = frame;
+    running->object = frame->frame_obj;
+}
 
 static _Py_CODEUNIT *
 failed(_PyInterpreterFrame *frame, _PyStackRef *stack_pointer, _Py_CODEUNIT *next_instr, int label)
@@ -108,13 +117,13 @@ is_monitored(_PyInterpreterFrame *frame)
 static void
 hand_over(_PyInterpreterFrame *frame, PyThreadState *tstate)
 {
-    _PyInterpreterFrame *entry = frame->previous;
+    _PyInterpreterFrame *caller = frame->previous;
     _Py_LeaveRecursiveCallPy(tstate);
-    tstate->current_frame = entry->previous;
+    tstate->current_frame = caller->owner == FRAME_OWNED_BY_INTERPRETER ? caller->previous : caller;
     PyObject *result = _PyEval_EvalFrameDefault(tstate, frame, 0);
-    tstate->current_frame = entry;
+    tstate->current_frame = caller;
     if (result != NULL) {
-        *entry->stackpointer = PyStackRef_FromPyObjectSteal(result);
+        *caller->stackpointer++ = PyStackRef_FromPyObjectSteal(result);
     }
 }
 
@@ -122,7 +131,7 @@ static _Py_CODEUNIT *
 next_instruction(_PyInterpreterFrame *frame, _PyStackRef *stack_pointer, PyThreadState *tstate, _Py_CODEUNIT *next_instr)
 {
     _PyFrame_SetStackPointer(frame, stack_pointer);
-    if (frame->owner == FRAME_OWNED_BY_INTERPRETER) {
+    if (frame != running->frame) {
         return NULL;
     }
     frame->instr_ptr = next_instr;

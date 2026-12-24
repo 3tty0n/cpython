@@ -1,13 +1,13 @@
 from rpython.rtyper.lltypesystem import lltype, rffi
 from rpython.rtyper.tool import rffi_platform
 
-from rpycpython.held import Fresh, Ref, hole, load
-from rpycpython.host import functions, headers
+from rpycpython.held import Fresh, Ref, hole
+from rpycpython.host import functions, internals
+from rpycpython.raw import load
 
 
 class CConfig(object):
-    _compilation_info_ = headers.merge(headers.__class__(
-        pre_include_bits=['#define Py_BUILD_CORE 1'], includes=['Python.h', 'pycore_long.h', 'pycore_stackref.h']))
+    _compilation_info_ = internals('pycore_long.h', 'pycore_stackref.h')
     TYPE = rffi_platform.ConstantInteger('offsetof(PyObject, ob_type) / 8')
     TAG = rffi_platform.ConstantInteger('offsetof(PyLongObject, long_value.lv_tag) / 8')
     DIGITS = rffi_platform.ConstantInteger('offsetof(PyLongObject, long_value.ob_digit) / 8')
@@ -34,8 +34,8 @@ known_word = leaf('known_word', [lltype.Signed])
 
 
 class Known(object):
-    _immutable_fields_ = ['int_type?', 'float_type?', 'true?', 'false?', 'none?']
-    int_type = float_type = true = false = none = 0
+    _immutable_fields_ = ['int_type?', 'float_type?', 'true?', 'false?', 'none?', 'function_type?']
+    int_type = float_type = true = false = none = function_type = 0
 
     def fill(self):
         if self.true != 0:
@@ -43,6 +43,7 @@ class Known(object):
         hole.word = known_word(5)
         self.int_type, self.float_type = known_word(0), known_word(1)
         self.true, self.false, self.none = known_word(2), known_word(3), known_word(4)
+        self.function_type = known_word(7)
 
 
 known = Known()
@@ -123,3 +124,10 @@ def drop(word):
             release(word)
         else:
             rffi.cast(COUNTS, word)[0] = rffi.cast(rffi.INT, owners - 1)
+
+
+def owned(word):
+    if word & 1 != 0 and count(word) >= 0:
+        word &= ~3
+        retain(word)
+    return word

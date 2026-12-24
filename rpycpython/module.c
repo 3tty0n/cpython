@@ -2,10 +2,11 @@
 
 extern int rpython_startup_code(void);
 extern void guest_start(void);
-extern long (*guest_adopt)(long start, const char *text, long length, long size, long stack, long consts, long constants);
+extern long (*guest_adopt)(long code, const char *text, long length);
 extern void (*guest_drop)(long code);
 extern long (*guest_evaluate)(long code, long frame, long tstate, long next_instr);
 extern long (*guest_set_param)(const char *text);
+enum {NOT_STARTED = 1};
 extern void (*guest_describe)(const char *text);
 extern void (*guest_check)(long level);
 
@@ -21,9 +22,8 @@ drop(void *extra)
 }
 
 static long
-code_of(_PyInterpreterFrame *frame)
+code_of(PyCodeObject *code)
 {
-    PyCodeObject *code = _PyFrame_GetCode(frame);
     void *extra = NULL;
     PyUnstable_Code_GetExtra((PyObject *)code, extra_index, &extra);
     if (extra != NULL) {
@@ -34,9 +34,7 @@ code_of(_PyInterpreterFrame *frame)
         PyErr_Clear();
         return 0;
     }
-    long adopted = guest_adopt((long)_PyCode_CODE(code), PyBytes_AS_STRING(text), PyBytes_GET_SIZE(text),
-                               code->co_nlocalsplus + code->co_stacksize, code->co_nlocalsplus, (long)code->co_consts,
-                               PyTuple_GET_SIZE(code->co_consts));
+    long adopted = guest_adopt((long)code, PyBytes_AS_STRING(text), PyBytes_GET_SIZE(text));
     Py_DECREF(text);
     if (PyUnstable_Code_SetExtra((PyObject *)code, extra_index, (void *)adopted) < 0) {
         PyErr_Clear();
@@ -46,14 +44,40 @@ code_of(_PyInterpreterFrame *frame)
     return adopted;
 }
 
+long
+guest_code_by_version(long version)
+{
+    PyCodeObject *code = _PyInterpreterState_GET()->func_state.func_version_cache[(uint32_t)version % FUNC_VERSION_CACHE_SIZE].code;
+    return code != NULL && code->co_version == (uint32_t)version ? code_of(code) : 0;
+}
+
 static int
 caller_is_shown(PyThreadState *tstate)
 {
-    if (running->frame != tstate->current_frame || running->frame->frame_obj == NULL || running->shown) {
+    if (running->frame != tstate->current_frame || running->object == running->frame->frame_obj) {
         return 0;
     }
-    running->shown = 1;
+    begin(running->frame);
     return 1;
+}
+
+void
+guest_hand_over(long frame, long tstate)
+{
+    handed_over++;
+    guest_complete();
+    hand_over((_PyInterpreterFrame *)frame, (PyThreadState *)tstate);
+}
+
+long
+guest_returned(long frame_word, long tstate_word, long next_instr)
+{
+    _PyInterpreterFrame *frame = (_PyInterpreterFrame *)frame_word;
+    PyThreadState *tstate = (PyThreadState *)tstate_word;
+    begin(frame);
+    _PyStackRef *stack_pointer = _PyFrame_GetStackPointer(frame);
+    return (long)(_PyErr_Occurred(tstate) ? failed(frame, stack_pointer, frame->instr_ptr, FAILED_error) :
+                  next_instruction(frame, stack_pointer, tstate, (_Py_CODEUNIT *)next_instr));
 }
 
 static PyObject *
@@ -64,7 +88,7 @@ evaluate(PyThreadState *tstate, _PyInterpreterFrame *frame, int throwflag)
         guest_complete();
     }
     if (!throwflag && PyThread_get_thread_ident() == owner_thread && !is_monitored(frame)) {
-        code = code_of(frame);
+        code = code_of(_PyFrame_GetCode(frame));
     }
     if (code == 0) {
         host_frames++;
@@ -92,9 +116,12 @@ evaluate(PyThreadState *tstate, _PyInterpreterFrame *frame, int throwflag)
     frame->previous = &here.entry.frame;
     tstate->current_frame = frame;
     _Py_CODEUNIT *next_instr = label_start_frame(frame, NULL, tstate, NULL, 0, 1);
-    if (next_instr != NULL && guest_evaluate(code, (long)frame, (long)tstate, (long)next_instr) != 0) {
-        handed_over++;
-        hand_over(frame, tstate);
+    long result = next_instr == NULL ? 0 : guest_evaluate(code, (long)frame, (long)tstate, (long)next_instr);
+    if (result == NOT_STARTED) {
+        guest_hand_over((long)frame, (long)tstate);
+    }
+    else if (result != 0) {
+        here.entry.stack[0].bits = (uintptr_t)result;
     }
     running = here.outer;
     tstate->current_frame = here.entry.frame.previous;
@@ -105,6 +132,7 @@ long
 guest_unwind(long frame_word, long tstate, long next_instr)
 {
     _PyInterpreterFrame *frame = (_PyInterpreterFrame *)frame_word;
+    begin(frame);
     _PyStackRef *stack_pointer = running->failed < FAILED_exception_unwind ? _PyFrame_GetStackPointer(frame) : frame->stackpointer;
     _Py_CODEUNIT *next = NULL;
 #define UNWIND(name) \
@@ -113,7 +141,6 @@ guest_unwind(long frame_word, long tstate, long next_instr)
     } \
     else
     LABELS(UNWIND) {}
-    running->shown = next != NULL && frame->frame_obj != NULL;
     return (long)next;
 }
 
@@ -124,12 +151,13 @@ static long violations;
 long
 guest_known_word(long which)
 {
-    PyObject *known[] = {(PyObject *)&PyLong_Type, (PyObject *)&PyFloat_Type, Py_True, Py_False, Py_None};
+    PyObject *known[] = {(PyObject *)&PyLong_Type, (PyObject *)&PyFloat_Type, Py_True, Py_False, Py_None, NULL, NULL,
+                         (PyObject *)&PyFunction_Type};
     if (which == 5 || which == 6) {
         hole = which == 5 ? PyStackRef_NULL.bits : (uintptr_t)&sentinel | Py_TAG_REFCNT;
         return (long)hole;
     }
-    return which < 2 ? (long)known[which] : (long)PyStackRef_FromPyObjectSteal(known[which]).bits;
+    return which < 2 || which == 7 ? (long)known[which] : (long)PyStackRef_FromPyObjectSteal(known[which]).bits;
 }
 
 long
@@ -176,6 +204,80 @@ void
 guest_retain_counted(long word)
 {
     Py_INCREF((PyObject *)word);
+}
+
+void
+guest_dispose(long word)
+{
+    begin(_PyThreadState_GET()->current_frame);
+    Py_DECREF((PyObject *)word);
+}
+
+enum {OTHER, FIELD, SLOT, METHOD, ATTRIBUTE};
+typedef struct Member {
+    long kind, offset, values, word, keys, settable;
+} Member;
+
+static Member
+member_of(PyTypeObject *type, PyObject *name)
+{
+    Member member = {.kind = OTHER, .settable = type->tp_setattro == PyObject_GenericSetAttr};
+    PyObject *found = _PyType_Lookup(type, name);
+    if (type->tp_getattro != PyObject_GenericGetAttr) {
+        return member;
+    }
+    if (found != NULL && Py_TYPE(found)->tp_descr_set != NULL) {
+        PyMemberDef *slot = Py_IS_TYPE(found, &PyMemberDescr_Type) ? ((PyMemberDescrObject *)found)->d_member : NULL;
+        if (slot != NULL && PyType_IsSubtype(type, PyDescr_TYPE(found)) && slot->type == Py_T_OBJECT_EX && !(slot->flags & (Py_AUDIT_READ | Py_READONLY)) && slot->offset % 8 == 0) {
+            member.kind = SLOT;
+            member.offset = slot->offset / 8;
+        }
+        return member;
+    }
+    if (type->tp_flags & Py_TPFLAGS_INLINE_VALUES) {
+        PyDictKeysObject *keys = ((PyHeapTypeObject *)type)->ht_cached_keys;
+        Py_ssize_t index = _PyDictKeys_StringLookupSplit(keys, name);
+        member.values = type->tp_basicsize / 8;
+        if (index >= 0) {
+            member.kind = FIELD;
+            member.offset = member.values + offsetof(PyDictValues, values) / 8 + index;
+            return member;
+        }
+        if (index != DKIX_EMPTY) {
+            return member;
+        }
+        member.keys = (long)&keys->dk_version;
+    }
+    else if (type->tp_dictoffset != 0 || type->tp_flags & Py_TPFLAGS_MANAGED_DICT) {
+        return member;
+    }
+    if (found != NULL) {
+        member.word = (long)found;
+        member.kind = _PyType_HasFeature(Py_TYPE(found), Py_TPFLAGS_METHOD_DESCRIPTOR) ? METHOD :
+            Py_TYPE(found)->tp_descr_get == NULL ? ATTRIBUTE : OTHER;
+    }
+    return member;
+}
+
+long
+guest_member(long type, long name)
+{
+    static Member member;
+    member = member_of((PyTypeObject *)type, (PyObject *)name);
+    return (long)&member;
+}
+
+long
+guest_keys_version(long address)
+{
+    PyDictKeysObject *keys = (PyDictKeysObject *)(address - offsetof(PyDictKeysObject, dk_version));
+    return (int32_t)_PyDictKeys_GetVersionForCurrentState(_PyInterpreterState_GET(), keys);
+}
+
+void
+guest_order(long values, long index)
+{
+    _PyDictValues_AddToInsertionOrder((PyDictValues *)values, index);
 }
 
 long

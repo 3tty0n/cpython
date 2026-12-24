@@ -19,6 +19,10 @@ headers = ExternalCompilationInfo(
         'Include', 'Include/internal', 'Include/internal/mimalloc']])
 
 
+def internals(*includes):
+    return headers.merge(ExternalCompilationInfo(pre_include_bits=['#define Py_BUILD_CORE 1'], includes=['Python.h'] + list(includes)))
+
+
 def read_opcodes():
     program = udir.join('opcodes.c')
     here.join('opcodes.c').copy(program)
@@ -42,14 +46,15 @@ bodies = [(number, functions('body_' + name, [lltype.Signed] * 4, lltype.Signed,
                              host_collects=visible, raises=False))
           for name, number, visible, _, _, _ in opcodes if number != EXTENDED_ARG]
 unwind = functions('guest_unwind', [lltype.Signed] * 3, lltype.Signed, raises=False)
+returned = functions('guest_returned', [lltype.Signed] * 3, lltype.Signed, raises=False)
 
 
 class CConfig(object):
-    _compilation_info_ = headers.merge(ExternalCompilationInfo(
-        pre_include_bits=['#define Py_BUILD_CORE 1'], includes=['Python.h', 'pycore_interpframe_structs.h']))
+    _compilation_info_ = internals('pycore_interpframe_structs.h')
     SLOTS = rffi_platform.ConstantInteger('offsetof(_PyInterpreterFrame, localsplus)')
     STACK_POINTER = rffi_platform.ConstantInteger('offsetof(_PyInterpreterFrame, stackpointer)')
     FRAME_OBJECT = rffi_platform.ConstantInteger('offsetof(_PyInterpreterFrame, frame_obj) / 8')
+    INSTRUCTION = rffi_platform.ConstantInteger('offsetof(_PyInterpreterFrame, instr_ptr) / 8')
 
 
 layout = rffi_platform.configure(CConfig)

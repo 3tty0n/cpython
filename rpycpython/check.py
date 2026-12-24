@@ -1,8 +1,9 @@
 from rpython.rlib import jit
 from rpython.rtyper.lltypesystem import lltype
 
-from rpycpython.held import Fresh, Ref, hole, load
+from rpycpython.held import Fresh, Ref, hole
 from rpycpython.numbers import count, known, known_word, leaf
+from rpycpython.raw import load
 from rpycpython.running import running
 
 report = leaf('report', [lltype.Signed, lltype.Signed], lltype.Void)
@@ -34,12 +35,13 @@ class Check(object):
 
     @jit.dont_look_inside
     def before(self):
-        self.words = words(running.held)
-        self.values = running.held.values[:]
+        held = running.held()
+        self.words = words(held)
+        self.values = held.values[:]
 
     @jit.dont_look_inside
     def declined(self, op):
-        held = running.held
+        held = running.held()
         now = words(held)
         same = len(now) == len(self.words)
         if same:
