@@ -32,9 +32,9 @@ hole = Hole()
 class Held(object):
     _virtualizable_ = ['values[*]', 'depth', 'touched']
     outer = jit.vref_None
-    _immutable_fields_ = ['values', 'frame', 'slots', 'stack', 'stack_pointer']
+    _immutable_fields_ = ['values', 'frame', 'slots', 'stack', 'stack_pointer', 'globals', 'builtins']
 
-    def __init__(self, frame, slots, size, stack, stack_pointer):
+    def __init__(self, frame, slots, size, stack, stack_pointer, globals, builtins):
         self = jit.hint(self, access_directly=True, fresh_virtualizable=True)
         self.values = [None] * size
         self.depth = stack
@@ -43,6 +43,8 @@ class Held(object):
         self.slots = slots
         self.stack = stack
         self.stack_pointer = stack_pointer
+        self.globals = globals
+        self.builtins = builtins
 
     def sync(self):
         self.depth = jit.promote((load(self.stack_pointer, 0) - self.slots) >> 3)

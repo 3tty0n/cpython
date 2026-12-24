@@ -2,6 +2,7 @@ from rpython.rlib import jit
 from rpython.rtyper.tool import rffi_platform
 
 from rpycpython.host import internals
+from rpycpython.numbers import constant
 from rpycpython.raw import load, load_int
 
 
@@ -54,6 +55,11 @@ class Code(object):
 
     def oparg(self, pc):
         return ord(self.text[2 * pc + 1])
+
+
+@jit.elidable
+def name_of(code, i):
+    return constant(code.names, i) & ~3
 
 
 class Codes(object):

@@ -10,7 +10,8 @@ from rpython.rtyper.lltypesystem import rffi
 
 from rpycpython.check import check
 from rpycpython.codes import Code, codes
-from rpycpython.described.function_calls import activation
+from rpycpython.described.function_calls import activation_of
+from rpycpython.described.name_resolution import changed
 from rpycpython.groups import describe
 from rpycpython.held import Fresh, Ref
 from rpycpython.host import stubs
@@ -30,7 +31,7 @@ def drop(index):
 def evaluate(index, frame, tstate, next_instr):
     code = codes.all[index]
     known.fill()
-    held = activation(frame, code)
+    held = activation_of(frame, code)
     held.sync()
     running.enter(held)
     try:
@@ -73,6 +74,7 @@ installs = [
     stubs.callback('evaluate', 'long code, long frame, long tstate, long next_instr', 'long',
                    calls_host=True)(evaluate, failure),
     stubs.callback('complete', '', 'void')(complete),
+    stubs.callback('changed', 'long scope, long name', 'void')(changed),
     stubs.callback('describe', 'str text', 'void')(set_groups),
     stubs.callback('check', 'long level', 'void')(set_check),
     stubs.callback('set_param', 'str text', 'long')(set_param, failure)]

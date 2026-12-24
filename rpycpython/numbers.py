@@ -30,6 +30,8 @@ box_int = leaf('box_int', [lltype.Signed, lltype.Signed])
 box_float = leaf('box_float', [lltype.Float, lltype.Signed])
 release = leaf('release', [lltype.Signed], lltype.Void)
 retain_counted = leaf('retain_counted', [lltype.Signed], lltype.Void)
+retain_name = functions('guest_retain_counted', [lltype.Signed], lltype.Void, random_effects_on_gcobjs=False, host_collects=False)
+constant = leaf('constant', [lltype.Signed, lltype.Signed])
 known_word = leaf('known_word', [lltype.Signed])
 
 

@@ -1,12 +1,10 @@
 from rpython.rlib import jit
-from rpython.rtyper.lltypesystem import lltype
 
 from rpycpython.groups import DECLINED, group
 from rpycpython.held import Ref
-from rpycpython.numbers import Int, drop, droppable, leaf, read_number, retain
+from rpycpython.numbers import Int, constant, drop, droppable, read_number, retain
 
 describes = group('variable_access')
-constant = leaf('constant', [lltype.Signed, lltype.Signed])
 
 
 @jit.elidable

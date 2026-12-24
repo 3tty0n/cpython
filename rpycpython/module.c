@@ -7,6 +7,7 @@ extern void (*guest_drop)(long code);
 extern long (*guest_evaluate)(long code, long frame, long tstate, long next_instr);
 extern long (*guest_set_param)(const char *text);
 enum {NOT_STARTED = 1};
+extern void (*guest_changed)(long scope, long name);
 extern void (*guest_describe)(const char *text);
 extern void (*guest_check)(long level);
 
@@ -259,6 +260,39 @@ guest_member(long type, long name)
     static Member member;
     member = member_of((PyTypeObject *)type, (PyObject *)name);
     return (long)&member;
+}
+
+static int
+changed(PyDict_WatchEvent event, PyObject *dict, PyObject *key, PyObject *value)
+{
+    guest_changed((long)dict, (long)key);
+    return 0;
+}
+
+static int
+watch(PyObject *dict)
+{
+    static int watcher = -1;
+    if (watcher < 0) {
+        watcher = PyDict_AddWatcher(changed);
+    }
+    return watcher >= 0 && PyDict_CheckExact(dict) && ((PyDictObject *)dict)->ma_keys->dk_kind != DICT_KEYS_GENERAL &&
+        PyDict_Watch(watcher, dict) == 0;
+}
+
+long
+guest_binding(long globals, long builtins, long name)
+{
+    PyObject *raised = PyErr_GetRaisedException();
+    PyObject *value = NULL;
+    if (watch((PyObject *)globals) && watch((PyObject *)builtins)) {
+        value = PyDict_GetItemWithError((PyObject *)globals, (PyObject *)name);
+        if (value == NULL) {
+            value = PyDict_GetItemWithError((PyObject *)builtins, (PyObject *)name);
+        }
+    }
+    PyErr_SetRaisedException(raised);
+    return (long)value;
 }
 
 long

@@ -10,7 +10,7 @@ from rpycpython.held import Held, Ref
 from rpycpython.host import functions, internals
 from rpycpython.host import layout as frames
 from rpycpython.numbers import drop, droppable, known, layout as objects, owned
-from rpycpython.raw import load, load_int, store, store_int
+from rpycpython.raw import load, load_fixed, load_int, store, store_int
 from rpycpython.running import running
 
 describes = group('function_calls')
@@ -46,13 +46,17 @@ class CConfig(object):
 layout = rffi_platform.configure(CConfig)
 
 
-def activation(frame, code):
-    return Held(frame, frame + frames['SLOTS'], code.size, code.locals, frame + frames['STACK_POINTER'])
+def activation(frame, code, globals, builtins):
+    return Held(frame, frame + frames['SLOTS'], code.size, code.locals, frame + frames['STACK_POINTER'], globals, builtins)
+
+
+def activation_of(frame, code):
+    return activation(frame, code, load(frame, layout['FRAME_GLOBALS']), load(frame, layout['FRAME_BUILTINS']))
 
 
 def code_of(word):
     function = word & ~3
-    if function == 0 or load(function, objects['TYPE']) != known.function_type:
+    if function == 0 or load_fixed(function, objects['TYPE']) != known.function_type:
         return None
     version = jit.promote(load_int(function, layout['VERSION']))
     if 0 <= version < layout['FIRST_VERSION']:
@@ -66,14 +70,13 @@ def fits(code, tstate):
             load_int(tstate, layout['RECURSION']) > 1)
 
 
-def push_frame(tstate, code, previous, function):
+def push_frame(tstate, code, previous, function, held):
     frame = load(tstate, layout['TOP'])
-    globals, builtins = load(function & ~3, layout['GLOBALS']), load(function & ~3, layout['BUILTINS'])
     store(frame, layout['EXECUTABLE'], owned(code.address | 1))
     store(frame, layout['PREVIOUS'], previous)
     store(frame, layout['FUNCTION'], function)
-    store(frame, layout['FRAME_GLOBALS'], globals)
-    store(frame, layout['FRAME_BUILTINS'], builtins)
+    store(frame, layout['FRAME_GLOBALS'], held.globals)
+    store(frame, layout['FRAME_BUILTINS'], held.builtins)
     store(frame, layout['FRAME_LOCALS'], 0)
     store(frame, frames['FRAME_OBJECT'], 0)
     store(frame, frames['INSTRUCTION'], code.start)
@@ -103,7 +106,8 @@ def call(held, code, tstate, pc, oparg):
     for i in range(1, given + 1):
         held.settle(held.depth - i)
     frame = load(tstate, layout['TOP'])
-    inner = activation(frame, called)
+    scope = function.word & ~3
+    inner = activation(frame, called, load_fixed(scope, layout['GLOBALS']), load_fixed(scope, layout['BUILTINS']))
     for i in range(called.locals):
         if i < given:
             inner.set_local(i, held.peek(given - i))
@@ -112,7 +116,7 @@ def call(held, code, tstate, pc, oparg):
     for _ in range(oparg + 2):
         held.pop()
     reach_host_at(held, code.at(pc))
-    push_frame(tstate, called, held.frame, owned(function.word))
+    push_frame(tstate, called, held.frame, owned(function.word), inner)
     running.enter(inner)
     try:
         result = interpret(called, tstate, 0, inner)

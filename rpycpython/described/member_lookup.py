@@ -3,17 +3,16 @@ from rpython.rlib.hostanswers import AnswerDomain
 from rpython.rtyper.lltypesystem import lltype
 from rpython.rtyper.tool import rffi_platform
 
-from rpycpython.border import discard
-from rpycpython.described.variable_access import constant
+from rpycpython.border import discard, discard_object, take
+from rpycpython.codes import name_of
 from rpycpython.groups import DECLINED, group
 from rpycpython.held import Ref
 from rpycpython.host import functions, internals
-from rpycpython.numbers import count, layout as objects, leaf, owned
+from rpycpython.numbers import layout as objects, leaf, owned, retain_name
 from rpycpython.raw import load, load_int, store
 
 describes = group('member_lookup')
 OTHER, FIELD, SLOT, METHOD, ATTRIBUTE = range(5)
-retain_name = functions('guest_retain_counted', [lltype.Signed], lltype.Void, random_effects_on_gcobjs=False, host_collects=False)
 host_member = functions('guest_member', [lltype.Signed] * 2, lltype.Signed, raises=False)
 keys_version = leaf('keys_version', [lltype.Signed])
 order = leaf('order', [lltype.Signed] * 2, lltype.Void)
@@ -47,11 +46,6 @@ def ask_member(kind, tag, name, version):
 
 
 members = AnswerDomain(retain_name).table('member', ask_member, lambda kind, tag, name, version: (), [2])
-
-
-@jit.elidable
-def name_of(code, i):
-    return constant(code.names, i) & ~3
 
 
 def member_of(address, name):
@@ -107,14 +101,11 @@ def store_attr(held, code, tstate, pc, oparg):
             member.kind != FIELD or load(address, layout['DICT']) != 0):
         return DECLINED
     old = load(address, member.offset)
-    held.write(held.depth - 2)
-    value = held.peek(2)
-    assert isinstance(value, Ref)
-    store(address, member.offset, owned(value.word) & ~3)
+    store(address, member.offset, take(held, 2))
     held.pop()
     held.pop()
     if old != 0:
-        discard(held, code.at(pc), old if count(old) >= 0 else old | 1)
+        discard_object(held, code.at(pc), old)
     elif member.kind == FIELD:
         order(address + 8 * member.values, member.offset - member.values - layout['VALUES'])
     discard(held, code.at(pc), owner.word)
