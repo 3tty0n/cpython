@@ -8,7 +8,7 @@ from rpycpython.described.variable_access import constant
 from rpycpython.groups import DECLINED, group
 from rpycpython.held import Ref
 from rpycpython.host import functions, internals
-from rpycpython.numbers import layout as objects, leaf, owned
+from rpycpython.numbers import count, layout as objects, leaf, owned
 from rpycpython.raw import load, load_int, store
 
 describes = group('member_lookup')
@@ -113,7 +113,7 @@ def store_attr(held, code, tstate, pc, oparg):
     held.pop()
     held.pop()
     if old != 0:
-        discard(held, code.at(pc), old)
+        discard(held, code.at(pc), old if count(old) >= 0 else old | 1)
     elif member.kind == FIELD:
         order(address + 8 * member.values, member.offset - member.values - layout['VALUES'])
     discard(held, code.at(pc), owner.word)
