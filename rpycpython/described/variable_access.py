@@ -109,6 +109,8 @@ def store_fast_load_fast(held, code, tstate, pc, oparg):
 
 @describes('STORE_FAST_STORE_FAST')
 def store_fast_twice(held, code, tstate, pc, oparg):
+    if oparg >> 4 == oparg & 15:
+        return DECLINED
     first, second = held.local_word(oparg >> 4), held.local_word(oparg & 15)
     if not (droppable(first) and droppable(second)) or first == second and first & 1 == 0:
         return DECLINED
