@@ -7,9 +7,13 @@ from rpycpython.raw import store_frame
 dispose = functions('guest_dispose', [lltype.Signed], lltype.Void, raises=False)
 
 
+def show_line(held, instruction):
+    store_frame(held.frame, layout['INSTRUCTION'], instruction)
+
+
 def reach_host(held, instruction):
     held.complete()
-    store_frame(held.frame, layout['INSTRUCTION'], instruction)
+    show_line(held, instruction)
 
 
 def discard(held, instruction, word):

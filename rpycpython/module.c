@@ -148,8 +148,9 @@ guest_known_word(long which)
                          (PyObject *)&PyFunction_Type, (PyObject *)&PyList_Type, (PyObject *)&PyTuple_Type,
                          (PyObject *)&PyUnicode_Type, (PyObject *)&PyRangeIter_Type, (PyObject *)&PyType_Type,
                          (PyObject *)&PyMethod_Type, (PyObject *)&_PyRuntime.tracemalloc.config.tracing,
-                         (PyObject *)&PyDict_Type, (PyObject *)&PySet_Type, (PyObject *)&PyBytes_Type, functions->len, functions->isinstance,
-                         _PyType_Lookup(&PyDict_Type, &_Py_ID(get))};
+                         (PyObject *)&PyDict_Type, (PyObject *)&PySet_Type, (PyObject *)&PyBytes_Type, (PyObject *)&PyFrozenSet_Type,
+                         (PyObject *)&PyCFunction_Type, functions->len, functions->isinstance,
+                         _PyType_Lookup(&PyDict_Type, &_Py_ID(get)), functions->list_append};
     return which < 2 || which >= 5 ? (long)known[which] : (long)PyStackRef_FromPyObjectSteal(known[which]).bits;
 }
 
@@ -229,7 +230,7 @@ entry_at(PyDictKeysObject *keys, size_t i)
            size < 32 ? ((int32_t *)keys->dk_indices)[i] : ((int64_t *)keys->dk_indices)[i];
 }
 
-enum {UNKNOWN = -1, DIFFERENT, SAME, PERTURB_SHIFT = 5};
+enum {UNKNOWN = -1, DIFFERENT, SAME, PERTURB_SHIFT = 5, LINEAR_PROBES = 9};
 
 static int
 compare_keys(PyObject *key, PyObject *wanted, long number)
@@ -244,16 +245,23 @@ compare_keys(PyObject *key, PyObject *wanted, long number)
     return wanted == NULL && _PyLong_IsCompact(other) && _PyLong_CompactValue(other) == number ? SAME : DIFFERENT;
 }
 
-long
-guest_find_in_dict(long dict_word, long text, long number)
+static Py_hash_t
+hash_of(PyObject *wanted, long number)
 {
-    PyDictObject *dict = (PyDictObject *)dict_word;
+    if (wanted != NULL) {
+        return PyObject_Hash(wanted);
+    }
+    return labs(number) >= (long)PyLong_BASE ? -1 : number == -1 ? -2 : number;
+}
+
+static long
+find_place(PyDictObject *dict, PyObject *wanted, long number)
+{
     PyDictKeysObject *keys = dict->ma_keys;
-    PyObject *wanted = (PyObject *)text;
-    if (wanted == NULL && labs(number) >= (long)PyLong_BASE) {
+    Py_hash_t hash = hash_of(wanted, number);
+    if (hash == -1) {
         return UNKNOWN;
     }
-    Py_hash_t hash = wanted != NULL ? PyObject_Hash(wanted) : number == -1 ? -2 : number;
     size_t mask = DK_SIZE(keys) - 1, i = (size_t)hash & mask, perturb = hash;
     for (;; perturb >>= PERTURB_SHIFT, i = mask & (i * 5 + perturb + 1)) {
         Py_ssize_t at = entry_at(keys, i);
@@ -263,11 +271,11 @@ guest_find_in_dict(long dict_word, long text, long number)
         if (at < 0) {
             continue;
         }
-        PyObject *key, *value;
+        PyObject *key, **place;
         if (DK_IS_UNICODE(keys)) {
             PyDictUnicodeEntry *entry = &DK_UNICODE_ENTRIES(keys)[at];
             key = entry->me_key;
-            value = dict->ma_values != NULL ? dict->ma_values->values[at] : entry->me_value;
+            place = dict->ma_values != NULL ? &dict->ma_values->values[at] : &entry->me_value;
             if (key != wanted && ((PyASCIIObject *)key)->hash != hash) {
                 continue;
             }
@@ -275,14 +283,71 @@ guest_find_in_dict(long dict_word, long text, long number)
         else {
             PyDictKeyEntry *entry = &DK_ENTRIES(keys)[at];
             key = entry->me_key;
-            value = entry->me_value;
+            place = &entry->me_value;
             if (entry->me_hash != hash) {
                 continue;
             }
         }
         int same = key == wanted ? SAME : compare_keys(key, wanted, number);
         if (same != DIFFERENT) {
-            return same == SAME ? (long)value : UNKNOWN;
+            return same == SAME ? (long)place : UNKNOWN;
+        }
+    }
+}
+
+long
+guest_find_in_dict(long dict, long text, long number)
+{
+    long place = find_place((PyDictObject *)dict, (PyObject *)text, number);
+    return place > 0 ? *(long *)place : place;
+}
+
+long
+guest_set_in_dict(long word, long text, long number, long key, long value)
+{
+    PyDictObject *dict = (PyDictObject *)word;
+    if (dict->_ma_watcher_tag & DICT_WATCHER_MASK || dict->ma_values != NULL) {
+        return UNKNOWN;
+    }
+    long place = find_place(dict, (PyObject *)text, number);
+    if (place > 0) {
+        long old = *(long *)place;
+        *(long *)place = value;
+        return old;
+    }
+    if (place == 0 && PyDict_SetItem((PyObject *)dict, (PyObject *)key, (PyObject *)value) < 0) {
+        PyErr_Clear();
+        return UNKNOWN;
+    }
+    if (place == 0) {
+        Py_DECREF((PyObject *)value);
+    }
+    return place;
+}
+
+long
+guest_find_in_set(long word, long text, long number)
+{
+    PySetObject *set = (PySetObject *)word;
+    PyObject *wanted = (PyObject *)text;
+    Py_hash_t hash = hash_of(wanted, number);
+    if (hash == -1) {
+        return UNKNOWN;
+    }
+    size_t mask = set->mask, i = (size_t)hash & mask, perturb = hash;
+    for (;; perturb >>= PERTURB_SHIFT, i = (i * 5 + 1 + perturb) & mask) {
+        size_t last = i + LINEAR_PROBES <= mask ? i + LINEAR_PROBES : i;
+        for (size_t at = i; at <= last; at++) {
+            setentry *entry = &set->table[at];
+            if (entry->key == NULL) {
+                return 0;
+            }
+            if (entry->hash == hash) {
+                int same = entry->key == wanted ? SAME : compare_keys(entry->key, wanted, number);
+                if (same != DIFFERENT) {
+                    return same;
+                }
+            }
         }
     }
 }
