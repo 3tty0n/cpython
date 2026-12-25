@@ -383,14 +383,33 @@ guest_constructor(long word)
     return init != NULL && PyFunction_Check(init) ? (long)init : 0;
 }
 
+static long
+made(void *object)
+{
+    if (object == NULL) {
+        PyErr_Clear();
+    }
+    return (long)object;
+}
+
 long
 guest_allocate(long type)
 {
-    PyObject *made = PyType_GenericAlloc((PyTypeObject *)type, 0);
-    if (made == NULL) {
-        PyErr_Clear();
-    }
-    return (long)made;
+    return made(PyType_GenericAlloc((PyTypeObject *)type, 0));
+}
+
+long
+guest_new_tuple(long n, long a, long b, long c, long d)
+{
+    long items[] = {a, b, c, d};
+    return made(_PyTuple_FromStackRefStealOnSuccess((_PyStackRef *)items, n));
+}
+
+long
+guest_new_list(long n, long a, long b, long c, long d)
+{
+    long items[] = {a, b, c, d};
+    return made(_PyList_FromStackRefStealOnSuccess((_PyStackRef *)items, n));
 }
 
 void

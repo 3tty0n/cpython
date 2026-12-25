@@ -1,18 +1,22 @@
 from rpython.rlib import jit
+from rpython.rlib.objectmodel import specialize
 from rpython.rtyper.lltypesystem import lltype
 from rpython.rtyper.tool import rffi_platform
 
-from rpycpython.border import discard, discard_object, take
+from rpycpython.border import discard, discard_object, show_line, take
 from rpycpython.described.control_flow import truth
 from rpycpython.described.primitive_operations import EQUAL, NOT_EQUAL, SUBSCRIPT
 from rpycpython.groups import DECLINED, group
 from rpycpython.held import Ref
 from rpycpython.host import internals
-from rpycpython.numbers import Int, drop, known, layout as objects, leaf, number, owned
+from rpycpython.numbers import Int, allocation, drop, known, layout as objects, leaf, number, owned
 from rpycpython.raw import load, store
 
 describes = group('data_structures')
 same_text = leaf('same_text', [lltype.Signed] * 2)
+MOST = 4
+new_tuple = allocation('new_tuple', [lltype.Signed] * (MOST + 1))
+new_list = allocation('new_list', [lltype.Signed] * (MOST + 1))
 
 
 class CConfig(object):
@@ -124,3 +128,32 @@ def compare_texts(held, code, tstate, pc, oparg):
     drop(left.word)
     drop(right.word)
     return pc + 1
+
+
+def word_at(held, n, i):
+    return held.boxed(n - i) if i < n else 0
+
+
+@specialize.arg(1)
+@jit.unroll_safe
+def display(held, make, code, pc, n):
+    if n > MOST:
+        return DECLINED
+    show_line(held, code.at(pc))
+    made = make(n, word_at(held, n, 0), word_at(held, n, 1), word_at(held, n, 2), word_at(held, n, 3))
+    if made == 0:
+        return DECLINED
+    for _ in range(n):
+        held.pop()
+    held.push(Ref(made))
+    return pc
+
+
+@describes('BUILD_TUPLE')
+def build_tuple(held, code, tstate, pc, oparg):
+    return display(held, new_tuple, code, pc, oparg)
+
+
+@describes('BUILD_LIST')
+def build_list(held, code, tstate, pc, oparg):
+    return display(held, new_list, code, pc, oparg)
