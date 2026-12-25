@@ -1,4 +1,5 @@
 from rpython.rlib import jit
+from rpython.rlib.directentry import enter
 from rpython.rlib.entrypoint import entrypoint_lowlevel
 from rpython.rlib.hoststubs import Envelope
 from rpython.rtyper.lltypesystem import rffi
@@ -13,6 +14,7 @@ from rpycpython.numbers import known
 
 
 def adopt(address, text, length):
+    known.fill()
     return codes.adopt(Code(address, rffi.charpsize2str(text, length)))
 
 
@@ -22,10 +24,10 @@ def drop(index):
 
 def evaluate(index, frame, tstate, next_instr):
     code = codes.all[index]
-    known.fill()
     held = activation_of(frame, code)
     held.sync()
-    result = interpret(code, tstate, (next_instr - code.start) >> 1, held)
+    pc = (next_instr - code.start) >> 1
+    result = enter(code.way_at(pc), interpret, code, tstate, pc, held)
     if result is None:
         return 0
     if isinstance(result, Ref):

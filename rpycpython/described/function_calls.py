@@ -1,5 +1,6 @@
 from rpython.rlib import jit
 from rpython.rlib.hostanswers import AnswerDomain
+from rpython.rlib.objectmodel import always_inline
 from rpython.rlib.rstackovf import StackOverflow
 from rpython.rtyper.lltypesystem import lltype
 from rpython.rtyper.tool import rffi_platform
@@ -53,10 +54,12 @@ class CConfig(object):
 layout = rffi_platform.configure(CConfig)
 
 
+@always_inline
 def activation(frame, code, globals, builtins):
     return Held(frame, code.size, code.locals, globals, builtins)
 
 
+@always_inline
 def activation_of(frame, code):
     return activation(frame, code, load_frame(frame, layout['FRAME_GLOBALS']), load_frame(frame, layout['FRAME_BUILTINS']))
 

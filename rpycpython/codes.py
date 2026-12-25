@@ -1,4 +1,6 @@
 from rpython.rlib import jit
+from rpython.rlib.directentry import new_entry
+from rpython.rlib.objectmodel import always_inline
 from rpython.rtyper.tool import rffi_platform
 
 from rpycpython.host import internals
@@ -27,6 +29,15 @@ class CConfig(object):
 layout = rffi_platform.configure(CConfig)
 
 
+class Entry(object):
+    _immutable_fields_ = ['pc', 'next', 'way']
+
+    def __init__(self, pc, next):
+        self.pc = pc
+        self.next = next
+        self.way = new_entry()
+
+
 class Code(object):
     _immutable_fields_ = ['address', 'version', 'text', 'start', 'consts', 'names', 'locals', 'size', 'frame_size', 'plain', 'arguments',
                           'constants']
@@ -46,6 +57,23 @@ class Code(object):
         exact = self.plain and flags & layout['PACKED'] == 0 and load_int(address, layout['KEYWORDS']) == 0
         self.arguments = load_int(address, layout['ARGUMENTS']) if exact else -1
         self.constants = [None] * load(self.consts, layout['TUPLE_SIZE'])
+        self.entries = None
+
+    @always_inline
+    def way_at(self, pc):
+        entry = self.entries
+        if entry is not None and entry.pc == pc:
+            return entry.way
+        return self.find_way(pc)
+
+    def find_way(self, pc):
+        entry = self.entries
+        while entry is not None:
+            if entry.pc == pc:
+                return entry.way
+            entry = entry.next
+        self.entries = Entry(pc, self.entries)
+        return self.entries.way
 
     def at(self, pc):
         return self.start + 2 * (pc - 1)
