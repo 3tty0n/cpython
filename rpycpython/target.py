@@ -17,6 +17,8 @@ def get_additional_config_options():
                    cmdline='--borrow'),
         ChoiceOption('host_bodies', 'which bodies of the host run an instruction that is not described', ['general', 'specialised'],
                      default='specialised', cmdline='--host-bodies'),
+        BoolOption('host_generators', 'leave the frames of generators and coroutines to the host', default=False,
+                   cmdline='--host-generators'),
         BoolOption('check', 'use the descriptions outside of traces too and report a declined one that changed something',
                    default=False, cmdline='--check'),
         BoolOption('count', 'count the instructions in the bodies of the host, and let a host with counters see the writes', default=False,

@@ -42,7 +42,8 @@ EXTENDED_ARG = dict(opcodes)['EXTENDED_ARG']
 functions = HostFunctions(headers.merge(ExternalCompilationInfo(
     include_dirs=[str(here)],
     separate_module_files=[str(here.join('module.c'))],
-    compile_extra=['-DSPECIALISED_BODIES=%d' % (options.host_bodies == 'specialised')] + (
+    compile_extra=['-DSPECIALISED_BODIES=%d' % (options.host_bodies == 'specialised'),
+                   '-DHOST_GENERATORS=%d' % options.host_generators] + (
         ['-DCOUNT_INSTRUCTIONS', '-fsanitize=thread', '--param=tsan-instrument-func-entry-exit=0'] if options.count else []),
     link_extra=['-Wl,--unresolved-symbols=ignore-all'])), ('long', lltype.Signed))
 stubs = HostStubs(functions, 'guest_')

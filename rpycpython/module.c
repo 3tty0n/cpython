@@ -88,11 +88,17 @@ enter(Activation *here, PyThreadState *tstate, _PyInterpreterFrame *frame)
     here->frame = frame;
 }
 
+static int
+is_taken(PyCodeObject *code)
+{
+    return !HOST_GENERATORS || !(code->co_flags & (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR));
+}
+
 static PyObject *
 evaluate(PyThreadState *tstate, _PyInterpreterFrame *frame, int throwflag)
 {
     long code = 0;
-    if (!throwflag && tstate == owner && !is_monitored(frame)) {
+    if (!throwflag && tstate == owner && !is_monitored(frame) && is_taken(_PyFrame_GetCode(frame))) {
         code = code_of(_PyFrame_GetCode(frame));
     }
     if (code == 0) {
