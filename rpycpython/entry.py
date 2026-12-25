@@ -1,5 +1,5 @@
 from rpython.rlib import jit
-from rpython.rlib.directentry import enter
+from rpython.rlib.directentry import enter, starts_from_words
 from rpython.rlib.entrypoint import entrypoint_lowlevel
 from rpython.rlib.hoststubs import Envelope
 from rpython.rtyper.lltypesystem import rffi
@@ -25,18 +25,25 @@ def drop(version):
     codes.drop(version)
 
 
-def evaluate(index, frame, tstate, next_instr):
-    code = codes.all[index]
+def run(pc, code, frame, tstate):
     held = activation_of(frame, code)
     held.sync()
-    pc = (next_instr - code.start) >> 1
-    result = enter(code.way_at(pc), interpret, code, tstate, pc, held)
+    result = interpret(code, tstate, pc, held)
     if result is None:
         return 0
     if isinstance(result, Ref):
         return result.word
     assert isinstance(result, Fresh)
     return result.box(1)
+
+
+run = starts_from_words(run, greens=2)
+
+
+def evaluate(index, frame, tstate, next_instr):
+    code = codes.all[index]
+    pc = (next_instr - code.start) >> 1
+    return enter(code.way_at(pc), run, pc, code, frame, tstate)
 
 
 def set_param(text):
