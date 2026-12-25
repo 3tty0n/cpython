@@ -414,12 +414,24 @@ static PyMethodDef methods[] = {
 static struct PyModuleDef definition = {PyModuleDef_HEAD_INIT, "rpycpython", NULL, -1, methods};
 
 static int
-is_known_host(void)
+has_known_layout(void)
 {
     static const _Py_DebugOffsets layout = _Py_DebugOffsets_INIT(_Py_Debug_Cookie);
+    static const int64_t jit_tracer_state = offsetof(_PyThreadStateImpl, lazy_imports) >
+        offsetof(_PyThreadStateImpl, mem_free_queue) + sizeof(struct llist_node) ? -(int64_t)sizeof(void *) : (int64_t)sizeof(void *);
+    _Py_DebugOffsets host = _PyRuntime.debug_offsets;
+    if ((int64_t)(host.interpreter_state.size - layout.interpreter_state.size) == jit_tracer_state) {
+        host.interpreter_state.size -= jit_tracer_state;
+        host.runtime_state.size -= jit_tracer_state;
+    }
+    return memcmp(&layout, &host, sizeof layout) == 0;
+}
+
+static int
+is_known_host(void)
+{
     PyObject *flags = PySys_GetObject("abiflags");
-    if (Py_Version == PY_VERSION_HEX && flags != NULL && PyUnicode_EqualToUTF8(flags, ABIFLAGS) &&
-        memcmp(&layout, &_PyRuntime.debug_offsets, sizeof layout) == 0) {
+    if (Py_Version == PY_VERSION_HEX && flags != NULL && PyUnicode_EqualToUTF8(flags, ABIFLAGS) && has_known_layout()) {
         return 1;
     }
     PyErr_Format(PyExc_ImportError, "made for CPython %s with the flags '%s' and the layout of its structures; this is %s with '%S'",
