@@ -1,5 +1,5 @@
 from rpython.rlib import jit
-from rpython.rlib.hostanswers import AnswerDomain
+from rpython.rlib.hostlookups import LookupDomain
 from rpython.rlib.objectmodel import always_inline
 from rpython.rlib.rstackovf import StackOverflow
 from rpython.rtyper.lltypesystem import lltype
@@ -148,7 +148,7 @@ def ask_constructor(kind, tag):
     return host_constructor(kind)
 
 
-constructors = AnswerDomain(retain_counted).table('constructor', ask_constructor, lambda kind, tag: (), [])
+constructors = LookupDomain(retain_counted).table('constructor', ask_constructor, lambda kind, tag: (), [])
 
 
 def construct(held, code, tstate, pc, oparg, kind):

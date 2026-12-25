@@ -1,5 +1,5 @@
 from rpython.rlib import jit
-from rpython.rlib.hostanswers import AnswerDomain, Signal
+from rpython.rlib.hostlookups import LookupDomain, Signal
 from rpython.rtyper.lltypesystem import lltype
 from rpython.rtyper.tool import rffi_platform
 
@@ -65,7 +65,7 @@ def changed(scope, name):
     binding(scope, name).change()
 
 
-bindings = AnswerDomain(retain_counted).table('binding', ask_binding, signals, [2])
+bindings = LookupDomain(retain_counted).table('binding', ask_binding, signals, [2])
 
 
 @describes('LOAD_GLOBAL')

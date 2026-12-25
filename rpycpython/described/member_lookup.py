@@ -1,4 +1,4 @@
-from rpython.rlib.hostanswers import AnswerDomain
+from rpython.rlib.hostlookups import LookupDomain
 from rpython.rtyper.lltypesystem import lltype
 from rpython.rtyper.tool import rffi_platform
 
@@ -30,20 +30,20 @@ layout = rffi_platform.configure(CConfig)
 class Member(object):
     _immutable_fields_ = ['kind', 'offset', 'values', 'word', 'keys', 'settable']
 
-    def __init__(self, answer):
-        self.kind = load(answer, 0)
-        self.offset = load(answer, 1)
-        self.values = load(answer, 2)
-        self.word = load(answer, 3)
-        self.keys = load(answer, 4)
-        self.settable = load(answer, 5) != 0
+    def __init__(self, result):
+        self.kind = load(result, 0)
+        self.offset = load(result, 1)
+        self.values = load(result, 2)
+        self.word = load(result, 3)
+        self.keys = load(result, 4)
+        self.settable = load(result, 5) != 0
 
 
 def ask_member(kind, tag, name, version):
     return Member(host_member(kind, name))
 
 
-members = AnswerDomain(retain_counted).table('member', ask_member, lambda kind, tag, name, version: (), [2])
+members = LookupDomain(retain_counted).table('member', ask_member, lambda kind, tag, name, version: (), [2])
 
 
 def member_of(address, name):
