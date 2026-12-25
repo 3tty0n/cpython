@@ -1,5 +1,5 @@
 from rpython.rlib import jit
-from rpython.rlib.hostanswers import AnswerDomain
+from rpython.rlib.hostlookups import LookupDomain
 from rpython.rtyper.lltypesystem import lltype
 from rpython.rtyper.tool import rffi_platform
 
@@ -61,7 +61,7 @@ def ask_kinds(kind, tag, wanted, wanted_tag):
     return ask_kind(kind, wanted)
 
 
-kinds = AnswerDomain(retain_counted).table('kind', ask_kinds, lambda kind, tag, wanted, wanted_tag: (), [])
+kinds = LookupDomain(retain_counted).table('kind', ask_kinds, lambda kind, tag, wanted, wanted_tag: (), [])
 
 
 def is_kind(kind, wanted):
@@ -91,9 +91,9 @@ def is_instance(value, wanted):
     if load(wanted, objects['TYPE']) != known.tuple_type:
         return is_kind(kind, wanted)
     for i in range(jit.promote(size_of(wanted))):
-        answer = is_kind(kind, load(items_of(wanted), i))
-        if answer != 0:
-            return answer
+        result = is_kind(kind, load(items_of(wanted), i))
+        if result != 0:
+            return result
     return 0
 
 
@@ -153,8 +153,8 @@ def called(held, function, receiver, oparg):
         if function == known.type_type:
             return Ref(owned(kind_of(held.peek(1)) | 1)), 0
     if receiver.word == 1 and oparg == 2 and function == known.isinstance:
-        answer = is_instance(held.peek(2), held.peek(1))
-        return truth(answer != 0) if answer != UNKNOWN else None, 0
+        result = is_instance(held.peek(2), held.peek(1))
+        return truth(result != 0) if result != UNKNOWN else None, 0
     function, receiver = unbound(function, receiver)
     if receiver.word == 1:
         return None, 0
