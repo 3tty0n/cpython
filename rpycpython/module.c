@@ -414,7 +414,7 @@ static PyMethodDef methods[] = {
 static struct PyModuleDef definition = {PyModuleDef_HEAD_INIT, "rpycpython", NULL, -1, methods};
 
 static int
-has_known_layout(void)
+is_known_layout(void)
 {
     static const _Py_DebugOffsets layout = _Py_DebugOffsets_INIT(_Py_Debug_Cookie);
     static const int64_t jit_tracer_state = offsetof(_PyThreadStateImpl, lazy_imports) >
@@ -424,17 +424,26 @@ has_known_layout(void)
         host.interpreter_state.size -= jit_tracer_state;
         host.runtime_state.size -= jit_tracer_state;
     }
-    return memcmp(&layout, &host, sizeof layout) == 0;
+    const uint64_t *ours = (const uint64_t *)&layout, *theirs = (const uint64_t *)&host;
+    for (size_t word = 0; word < sizeof layout / sizeof *ours; word++) {
+        if (ours[word] != theirs[word]) {
+            PyErr_Format(PyExc_ImportError, "this CPython %s was built with other options than the one this library is made for: "
+                         "word %zu of _PyRuntime.debug_offsets is %llu, not %llu", PY_VERSION, word,
+                         (unsigned long long)theirs[word], (unsigned long long)ours[word]);
+            return 0;
+        }
+    }
+    return 1;
 }
 
 static int
 is_known_host(void)
 {
     PyObject *flags = PySys_GetObject("abiflags");
-    if (Py_Version == PY_VERSION_HEX && flags != NULL && PyUnicode_EqualToUTF8(flags, ABIFLAGS) && has_known_layout()) {
-        return 1;
+    if (Py_Version == PY_VERSION_HEX && flags != NULL && PyUnicode_EqualToUTF8(flags, ABIFLAGS)) {
+        return is_known_layout();
     }
-    PyErr_Format(PyExc_ImportError, "made for CPython %s with the flags '%s' and the layout of its structures; this is %s with '%S'",
+    PyErr_Format(PyExc_ImportError, "made for CPython %s with the flags '%s'; this is %s with '%S'",
                  PY_VERSION, ABIFLAGS, Py_GetVersion(), flags);
     return 0;
 }
