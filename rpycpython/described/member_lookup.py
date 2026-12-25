@@ -1,4 +1,3 @@
-from rpython.rlib import jit
 from rpython.rlib.hostanswers import AnswerDomain
 from rpython.rtyper.lltypesystem import lltype
 from rpython.rtyper.tool import rffi_platform
@@ -9,7 +8,7 @@ from rpycpython.groups import DECLINED, group
 from rpycpython.held import Ref
 from rpycpython.host import functions, internals
 from rpycpython.numbers import layout as objects, leaf, owned, retain_counted
-from rpycpython.raw import load, load_int, store
+from rpycpython.raw import fixed, load, load_int, store
 
 describes = group('member_lookup')
 OTHER, FIELD, SLOT, METHOD, ATTRIBUTE = range(5)
@@ -48,14 +47,14 @@ members = AnswerDomain(retain_counted).table('member', ask_member, lambda kind, 
 
 
 def member_of(address, name):
-    kind = jit.promote(load(address, objects['TYPE']))
-    tag = jit.promote(load_int(kind, objects['VERSION']))
+    kind = fixed(load(address, objects['TYPE']))
+    tag = fixed(load_int(kind, objects['VERSION'])) if kind != 0 else 0
     if tag == 0:
         return None
     member = members.find(kind, tag, name, 0)
     if member.keys != 0:
         version = load_int(member.keys, 0)
-        version = jit.promote(version if version != 0 else keys_version(member.keys))
+        version = fixed(version if version != 0 else keys_version(member.keys))
         if version == 0:
             return None
         member = members.find(kind, tag, name, version)

@@ -22,5 +22,10 @@ load_thread, store_thread = memory(lltype.Signed, delayed_writes='thread')
 load_thread_int, store_thread_int = memory(rffi.INT, delayed_writes='thread')
 
 
+def fixed(value):
+    value = jit.promote(value)
+    return value if jit.isconstant(value) or not jit.we_are_jitted() else 0
+
+
 def load_fixed(address, index):
     return load_constant(address, index) if jit.isconstant(address) else load(address, index)

@@ -13,7 +13,8 @@ from rpycpython.held import EMPTY, Held, Ref
 from rpycpython.host import functions, internals
 from rpycpython.host import layout as frames
 from rpycpython.numbers import allocation, drop, droppable, known, layout as objects, leaf, owned, retain, retain_counted
-from rpycpython.raw import load, load_fixed, load_frame, load_int, load_thread, load_thread_int, store_frame, store_thread, store_thread_int
+from rpycpython.raw import (fixed, load, load_fixed, load_frame, load_int, load_thread, load_thread_int, store_frame, store_thread,
+                            store_thread_int)
 
 describes = group('function_calls')
 constructed = functions('guest_constructed', [lltype.Signed] * 2, lltype.Void, raises=False)
@@ -67,7 +68,7 @@ def activation_of(frame, code):
 def code_of(function):
     if function == 0 or load_fixed(function, objects['TYPE']) != known.function_type:
         return None
-    version = jit.promote(load_int(function, layout['VERSION']))
+    version = fixed(load_int(function, layout['VERSION']))
     if 0 <= version < layout['FIRST_VERSION']:
         return None
     return codes.find(version)
@@ -151,7 +152,8 @@ constructors = AnswerDomain(retain_counted).table('constructor', ask_constructor
 
 
 def construct(held, code, tstate, pc, oparg, kind):
-    tag = jit.promote(load_int(jit.promote(kind), objects['VERSION']))
+    kind = fixed(kind)
+    tag = fixed(load_int(kind, objects['VERSION'])) if kind != 0 else 0
     init = constructors.find(kind, tag) if tag != 0 else 0
     if init == 0 or not accepts(init, code_of(init), oparg + 1, tstate):
         return DECLINED

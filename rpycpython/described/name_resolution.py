@@ -9,7 +9,7 @@ from rpycpython.groups import DECLINED, group
 from rpycpython.held import Ref
 from rpycpython.host import functions, internals
 from rpycpython.numbers import owned, retain_counted
-from rpycpython.raw import load, load_frame, store
+from rpycpython.raw import fixed, load, load_frame, store
 
 describes = group('name_resolution')
 host_binding = functions('guest_binding', [lltype.Signed] * 3, lltype.Signed, raises=False)
@@ -70,7 +70,8 @@ bindings = AnswerDomain(retain_counted).table('binding', ask_binding, signals, [
 
 @describes('LOAD_GLOBAL')
 def load_global(held, code, tstate, pc, oparg):
-    word = bindings.find(jit.promote(held.globals), jit.promote(held.builtins), name_of(code, oparg >> 1))
+    globals, builtins = fixed(held.globals), fixed(held.builtins)
+    word = bindings.find(globals, builtins, name_of(code, oparg >> 1)) if globals != 0 and builtins != 0 else 0
     if word == 0:
         return DECLINED
     held.push(Ref(owned(word | 1)))
