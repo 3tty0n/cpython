@@ -2,8 +2,8 @@ from rpython.rlib import jit
 from rpython.rlib.unroll import unrolling_iterable
 
 from rpycpython.check import check
-from rpycpython.described import (control_flow, data_structures, function_calls, iteration_protocol, member_lookup, name_resolution,
-                                  primitive_operations, variable_access)
+from rpycpython.described import (builtin_functions, control_flow, data_structures, function_calls, iteration_protocol, member_lookup,
+                                  name_resolution, primitive_operations, variable_access)
 from rpycpython.groups import DECLINED, LEFT, RETURNED, shortcuts
 from rpycpython.held import HOLDS_VALUES
 from rpycpython.host import EXTENDED_ARG, bodies, opcodes, returned, unwind

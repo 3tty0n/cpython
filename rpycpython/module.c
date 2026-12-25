@@ -143,10 +143,13 @@ static long violations;
 long
 guest_known_word(long which)
 {
+    struct callable_cache *functions = &_PyInterpreterState_GET()->callable_cache;
     PyObject *known[] = {(PyObject *)&PyLong_Type, (PyObject *)&PyFloat_Type, Py_True, Py_False, Py_None,
                          (PyObject *)&PyFunction_Type, (PyObject *)&PyList_Type, (PyObject *)&PyTuple_Type,
                          (PyObject *)&PyUnicode_Type, (PyObject *)&PyRangeIter_Type, (PyObject *)&PyType_Type,
-                         (PyObject *)&PyMethod_Type, (PyObject *)&_PyRuntime.tracemalloc.config.tracing};
+                         (PyObject *)&PyMethod_Type, (PyObject *)&_PyRuntime.tracemalloc.config.tracing,
+                         (PyObject *)&PyDict_Type, (PyObject *)&PySet_Type, (PyObject *)&PyBytes_Type, functions->len, functions->isinstance,
+                         _PyType_Lookup(&PyDict_Type, &_Py_ID(get))};
     return which < 2 || which >= 5 ? (long)known[which] : (long)PyStackRef_FromPyObjectSteal(known[which]).bits;
 }
 
@@ -202,6 +205,106 @@ void
 guest_retain_counted(long word)
 {
     Py_INCREF((PyObject *)word);
+}
+
+long
+guest_character(long text, long i)
+{
+    Py_ssize_t length = PyUnicode_GET_LENGTH((PyObject *)text);
+    if (i < 0) {
+        i += length;
+    }
+    if (i < 0 || i >= length) {
+        return 0;
+    }
+    Py_UCS4 character = PyUnicode_READ_CHAR((PyObject *)text, i);
+    return character < 256 ? (long)_Py_LATIN1_CHR(character) : 0;
+}
+
+static Py_ssize_t
+entry_at(PyDictKeysObject *keys, size_t i)
+{
+    int size = DK_LOG_SIZE(keys);
+    return size < 8 ? ((int8_t *)keys->dk_indices)[i] : size < 16 ? ((int16_t *)keys->dk_indices)[i] :
+           size < 32 ? ((int32_t *)keys->dk_indices)[i] : ((int64_t *)keys->dk_indices)[i];
+}
+
+enum {UNKNOWN = -1, DIFFERENT, SAME, PERTURB_SHIFT = 5};
+
+static int
+compare_keys(PyObject *key, PyObject *wanted, long number)
+{
+    if (PyUnicode_CheckExact(key)) {
+        return wanted != NULL && _PyUnicode_Equal(key, wanted) ? SAME : DIFFERENT;
+    }
+    if (!PyLong_CheckExact(key)) {
+        return UNKNOWN;
+    }
+    PyLongObject *other = (PyLongObject *)key;
+    return wanted == NULL && _PyLong_IsCompact(other) && _PyLong_CompactValue(other) == number ? SAME : DIFFERENT;
+}
+
+long
+guest_find_in_dict(long dict_word, long text, long number)
+{
+    PyDictObject *dict = (PyDictObject *)dict_word;
+    PyDictKeysObject *keys = dict->ma_keys;
+    PyObject *wanted = (PyObject *)text;
+    if (wanted == NULL && labs(number) >= (long)PyLong_BASE) {
+        return UNKNOWN;
+    }
+    Py_hash_t hash = wanted != NULL ? PyObject_Hash(wanted) : number == -1 ? -2 : number;
+    size_t mask = DK_SIZE(keys) - 1, i = (size_t)hash & mask, perturb = hash;
+    for (;; perturb >>= PERTURB_SHIFT, i = mask & (i * 5 + perturb + 1)) {
+        Py_ssize_t at = entry_at(keys, i);
+        if (at == DKIX_EMPTY) {
+            return 0;
+        }
+        if (at < 0) {
+            continue;
+        }
+        PyObject *key, *value;
+        if (DK_IS_UNICODE(keys)) {
+            PyDictUnicodeEntry *entry = &DK_UNICODE_ENTRIES(keys)[at];
+            key = entry->me_key;
+            value = dict->ma_values != NULL ? dict->ma_values->values[at] : entry->me_value;
+            if (key != wanted && ((PyASCIIObject *)key)->hash != hash) {
+                continue;
+            }
+        }
+        else {
+            PyDictKeyEntry *entry = &DK_ENTRIES(keys)[at];
+            key = entry->me_key;
+            value = entry->me_value;
+            if (entry->me_hash != hash) {
+                continue;
+            }
+        }
+        int same = key == wanted ? SAME : compare_keys(key, wanted, number);
+        if (same != DIFFERENT) {
+            return same == SAME ? (long)value : UNKNOWN;
+        }
+    }
+}
+
+long
+guest_is_kind(long kind, long wanted)
+{
+    PyTypeObject *type = (PyTypeObject *)kind;
+    if (PyType_IsSubtype(type, (PyTypeObject *)wanted)) {
+        return SAME;
+    }
+    if (type->tp_getattro != PyObject_GenericGetAttr && type->tp_getattro != PyType_Type.tp_getattro) {
+        return UNKNOWN;
+    }
+    PyObject *order = type->tp_mro;
+    for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(order); i++) {
+        PyTypeObject *base = (PyTypeObject *)PyTuple_GET_ITEM(order, i);
+        if (base != &PyBaseObject_Type && guest_find_in_dict((long)_PyType_GetDict(base), (long)&_Py_ID(__class__), 0) != 0) {
+            return UNKNOWN;
+        }
+    }
+    return DIFFERENT;
 }
 
 long
