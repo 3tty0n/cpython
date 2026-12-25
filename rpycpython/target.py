@@ -17,7 +17,8 @@ def get_additional_config_options():
                    cmdline='--borrow'),
         BoolOption('check', 'use the descriptions outside of traces too and report a declined one that changed something',
                    default=False, cmdline='--check'),
-        BoolOption('count', 'count the instructions that the bodies of the host execute', default=False, cmdline='--count')])
+        BoolOption('count', 'count the instructions in the bodies of the host, and let a host with counters see the writes', default=False,
+                   cmdline='--count')])
 
 
 def parser(config):
