@@ -38,13 +38,18 @@ class Entry(object):
         self.way = new_entry()
 
 
+def version_of(address):
+    return load_int(address, layout['VERSION'])
+
+
 class Code(object):
     _immutable_fields_ = ['address', 'version', 'text', 'start', 'consts', 'names', 'locals', 'size', 'frame_size', 'plain', 'arguments',
                           'constants']
 
     def __init__(self, address, text):
         self.address = address
-        self.version = load_int(address, layout['VERSION'])
+        self.version = version_of(address)
+        self.index = 0
         self.text = text
         self.start = address + layout['START']
         self.consts = load(address, layout['CONSTS'])
@@ -99,19 +104,19 @@ class Codes(object):
     def adopt(self, code):
         self.by_version[code.version] = code
         if self.free:
-            index = self.free.pop()
-            self.all[index] = code
+            code.index = self.free.pop()
+            self.all[code.index] = code
         else:
-            index = len(self.all)
+            code.index = len(self.all)
             self.all.append(code)
-        return index
+        return code
 
-    def drop(self, index):
-        code = self.all[index]
+    def drop(self, version):
+        code = self.by_version.get(version, None)
         if code is not None:
-            del self.by_version[code.version]
-            self.all[index] = None
-            self.free.append(index)
+            del self.by_version[version]
+            self.all[code.index] = None
+            self.free.append(code.index)
 
     @jit.elidable
     def find(self, version):

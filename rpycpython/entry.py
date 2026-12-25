@@ -4,7 +4,7 @@ from rpython.rlib.entrypoint import entrypoint_lowlevel
 from rpython.rlib.hoststubs import Envelope
 from rpython.rtyper.lltypesystem import rffi
 
-from rpycpython.codes import Code, codes
+from rpycpython.codes import Code, codes, version_of
 from rpycpython.described.function_calls import activation_of
 from rpycpython.described.name_resolution import changed
 from rpycpython.held import Fresh, Ref
@@ -15,11 +15,14 @@ from rpycpython.numbers import known
 
 def adopt(address, text, length):
     known.fill()
-    return codes.adopt(Code(address, rffi.charpsize2str(text, length)))
+    code = codes.find(version_of(address))
+    if code is None:
+        code = codes.adopt(Code(address, rffi.charpsize2str(text, length)))
+    return code.index
 
 
-def drop(index):
-    codes.drop(index)
+def drop(version):
+    codes.drop(version)
 
 
 def evaluate(index, frame, tstate, next_instr):
@@ -48,7 +51,7 @@ def nothing(e):
 failure = Envelope(report=nothing, failed=1)
 installs = [
     stubs.callback('adopt', 'long code, str text, long length', 'long')(adopt),
-    stubs.callback('drop', 'long code', 'void')(drop),
+    stubs.callback('drop', 'long version', 'void')(drop),
     stubs.callback('evaluate', 'long code, long frame, long tstate, long next_instr', 'long',
                    calls_host=True)(evaluate, failure),
     stubs.callback('changed', 'long scope, long name', 'void')(changed),

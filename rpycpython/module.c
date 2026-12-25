@@ -10,45 +10,44 @@
 extern int rpython_startup_code(void);
 extern void guest_start(void);
 extern long (*guest_adopt)(long code, const char *text, long length);
-extern void (*guest_drop)(long code);
+extern void (*guest_drop)(long version);
 extern long (*guest_evaluate)(long code, long frame, long tstate, long next_instr);
 extern long (*guest_set_param)(const char *text);
 enum {NOT_STARTED = 1};
 extern void (*guest_changed)(long scope, long name);
 
 static PyThreadState *owner;
-static Py_ssize_t extra_index;
 static long guest_frames, host_frames, handed_over;
 
-static void
-drop(void *extra)
+enum {RECENT = 4096};
+static uint64_t recent[RECENT];
+
+static int
+code_dies(PyCodeEvent event, PyCodeObject *code)
 {
-    guest_drop((long)extra);
+    if (event == PY_CODE_EVENT_DESTROY && code->co_version != 0) {
+        recent[code->co_version % RECENT] = 0;
+        guest_drop(code->co_version);
+    }
+    return 0;
 }
 
 static long
 code_of(PyCodeObject *code)
 {
-    struct {
-        Py_ssize_t size;
-        void *all[];
-    } *extra = code->co_extra;
-    if (extra != NULL && extra->size > extra_index && extra->all[extra_index] != NULL) {
-        return (long)extra->all[extra_index];
+    uint32_t version = code->co_version;
+    uint64_t *place = &recent[version % RECENT];
+    if ((uint32_t)*place != version) {
+        PyObject *text = version == 0 ? NULL : PyCode_GetCode(code);
+        if (text == NULL) {
+            PyErr_Clear();
+            return 0;
+        }
+        long adopted = guest_adopt((long)code, PyBytes_AS_STRING(text), PyBytes_GET_SIZE(text));
+        Py_DECREF(text);
+        *place = (uint64_t)adopted << 32 | version;
     }
-    PyObject *text = PyCode_GetCode(code);
-    if (text == NULL) {
-        PyErr_Clear();
-        return 0;
-    }
-    long adopted = guest_adopt((long)code, PyBytes_AS_STRING(text), PyBytes_GET_SIZE(text));
-    Py_DECREF(text);
-    if (PyUnstable_Code_SetExtra((PyObject *)code, extra_index, (void *)adopted) < 0) {
-        PyErr_Clear();
-        guest_drop(adopted);
-        return 0;
-    }
-    return adopted;
+    return (long)(*place >> 32);
 }
 
 void
@@ -702,9 +701,7 @@ PyInit_rpycpython(void)
         return NULL;
     }
     owner = PyThreadState_Get();
-    extra_index = PyUnstable_Eval_RequestCodeExtraIndex(drop);
-    if (extra_index < 0) {
-        PyErr_SetString(PyExc_ImportError, "no free slot in code objects");
+    if (PyCode_AddWatcher(code_dies) < 0) {
         return NULL;
     }
     rpython_startup_code();
