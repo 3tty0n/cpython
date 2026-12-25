@@ -22,35 +22,41 @@
 #undef IS_JIT_TRACING
 #undef STOP_TRACING
 #undef ENABLE_SPECIALIZATION
+#undef TAIL_CALL_PARAMS
+#undef Py_PRESERVE_NONE_CC
 
 #define _Py_TAIL_CALL_INTERP 1
-#define ENABLE_SPECIALIZATION 0
+#define ENABLE_SPECIALIZATION SPECIALISED_BODIES
 #define IS_PEP523_HOOKED(tstate) 1
 #define IS_JIT_TRACING() 0
 #define STOP_TRACING() ((void)0)
 
 #define UNREACHED() __builtin_trap()
-#define DISPATCH_SAME_OPARG() UNREACHED()
+#define DISPATCH_SAME_OPARG() return instruction_funcptr_handler_table[next_instr->op.code](frame, stack_pointer, tstate, next_instr, oparg)
 #define DISPATCH_GOTO() UNREACHED()
 #define DISPATCH_GOTO_NON_TRACING() UNREACHED()
 #define DISPATCH_INLINED(frame) UNREACHED()
-#define JUMP_TO_PREDICTED(name) UNREACHED()
+#define JUMP_TO_PREDICTED(name) return _TAIL_CALL_##name(frame, stack_pointer, tstate, this_instr, oparg)
 
 #define PARAMS _PyInterpreterFrame *frame, _PyStackRef *stack_pointer, PyThreadState *tstate, _Py_CODEUNIT *next_instr, int oparg
+#define TAIL_CALL_PARAMS PARAMS
+#define Py_PRESERVE_NONE_CC
+typedef _Py_CODEUNIT *(*py_tail_call_funcptr)(PARAMS);
 #define LABELS(F) F(pop_2_error) F(pop_1_error) F(error) F(stop_tracing) F(exception_unwind) F(exit_unwind) F(exit_unwind_notrace) F(start_frame)
 #define LABEL(name) __attribute__((unused)) static _Py_CODEUNIT *label_##name(PARAMS, int in_label)
 #define JUMP_TO_LABEL(name) \
     return in_label && frame == running->frame ? label_##name(frame, stack_pointer, tstate, next_instr, oparg, 1) : failed(frame, stack_pointer, next_instr, FAILED_##name)
-#define TARGET(op) \
-    static inline _Py_CODEUNIT *run_##op(PARAMS); \
-    __attribute__((visibility("hidden"))) long body_##op(long frame, long tstate, long next_instr, long oparg) \
+#define TARGET(name) \
+    __attribute__((visibility("hidden"))) long body_##name(long frame, long tstate, long next_instr, long oparg) \
     { \
-        COUNT(op); \
+        COUNT(name); \
         begin((_PyInterpreterFrame *)frame); \
-        return (long)run_##op((_PyInterpreterFrame *)frame, _PyFrame_GetStackPointer((_PyInterpreterFrame *)frame), \
-                              (PyThreadState *)tstate, (_Py_CODEUNIT *)next_instr, (int)oparg); \
+        int now = ((_Py_CODEUNIT *)next_instr)->op.code; \
+        return (long)(SPECIALISED_BODIES && _PyOpcode_Deopt[now] == name ? instruction_funcptr_handler_table[now] : _TAIL_CALL_##name)( \
+            (_PyInterpreterFrame *)frame, _PyFrame_GetStackPointer((_PyInterpreterFrame *)frame), \
+            (PyThreadState *)tstate, (_Py_CODEUNIT *)next_instr, (int)oparg); \
     } \
-    static inline _Py_CODEUNIT *run_##op(PARAMS)
+    static _Py_CODEUNIT *_TAIL_CALL_##name(PARAMS)
 #define DISPATCH() return next_instruction(frame, stack_pointer, tstate, next_instr);
 
 #ifdef COUNT_INSTRUCTIONS
@@ -126,4 +132,7 @@ next_instruction(_PyInterpreterFrame *frame, _PyStackRef *stack_pointer, PyThrea
     return next_instr;
 }
 
+#define PyObject _Py_CODEUNIT
+#include "../Python/opcode_targets.h"
+#undef PyObject
 #include "../Python/generated_cases.c.h"

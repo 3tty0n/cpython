@@ -1,7 +1,7 @@
 import sys
 
 import py
-from rpython.config.config import BoolOption, OptionDescription, StrOption, to_optparse
+from rpython.config.config import BoolOption, ChoiceOption, OptionDescription, StrOption, to_optparse
 
 sys.path.insert(0, str(py.path.local(__file__).dirpath().dirpath()))
 
@@ -15,6 +15,8 @@ def get_additional_config_options():
                   cmdline='--described'),
         BoolOption('borrow', 'take a local variable without a count where the compiler of the host allows it', default=True,
                    cmdline='--borrow'),
+        ChoiceOption('host_bodies', 'which bodies of the host run an instruction that is not described', ['general', 'specialised'],
+                     default='specialised', cmdline='--host-bodies'),
         BoolOption('check', 'use the descriptions outside of traces too and report a declined one that changed something',
                    default=False, cmdline='--check'),
         BoolOption('count', 'count the instructions in the bodies of the host, and let a host with counters see the writes', default=False,
