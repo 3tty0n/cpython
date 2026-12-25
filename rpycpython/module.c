@@ -156,7 +156,8 @@ guest_known_word(long which)
                          (PyObject *)&PyMethod_Type, (PyObject *)&_PyRuntime.tracemalloc.config.tracing,
                          (PyObject *)&PyDict_Type, (PyObject *)&PySet_Type, (PyObject *)&PyBytes_Type, (PyObject *)&PyFrozenSet_Type,
                          (PyObject *)&PyCFunction_Type, functions->len, functions->isinstance,
-                         _PyType_Lookup(&PyDict_Type, &_Py_ID(get)), functions->list_append};
+                         _PyType_Lookup(&PyDict_Type, &_Py_ID(get)), functions->list_append,
+                          (PyObject *)_PyFunction_Vectorcall};
     return which < 2 || which >= 5 ? (long)known[which] : (long)PyStackRef_FromPyObjectSteal(known[which]).bits;
 }
 

@@ -33,6 +33,9 @@ class CConfig(object):
     RECURSION = rffi_platform.ConstantInteger('offsetof(PyThreadState, py_recursion_remaining) / 4')
     BREAKER = rffi_platform.ConstantInteger('offsetof(PyThreadState, eval_breaker) / 8')
     VERSION = rffi_platform.ConstantInteger('offsetof(PyFunctionObject, func_version) / 4')
+    VECTORCALL = rffi_platform.ConstantInteger('offsetof(PyFunctionObject, vectorcall) / 8')
+    CODE = rffi_platform.ConstantInteger('offsetof(PyFunctionObject, func_code) / 8')
+    CODE_VERSION = rffi_platform.ConstantInteger('offsetof(PyCodeObject, co_version) / 4')
     FIRST_VERSION = rffi_platform.ConstantInteger('FUNC_VERSION_FIRST_VALID')
     GLOBALS = rffi_platform.ConstantInteger('offsetof(PyFunctionObject, func_globals) / 8')
     BUILTINS = rffi_platform.ConstantInteger('offsetof(PyFunctionObject, func_builtins) / 8')
@@ -70,7 +73,11 @@ def code_of(function):
         return None
     version = fixed(load_int(function, layout['VERSION']))
     if 0 <= version < layout['FIRST_VERSION']:
-        return None
+        if load(function, layout['VECTORCALL']) != known.vectorcall:
+            return None
+        version = fixed(load_int(load(function, layout['CODE']), layout['CODE_VERSION']))
+        if 0 <= version < layout['FIRST_VERSION']:
+            return None
     return codes.find(version)
 
 

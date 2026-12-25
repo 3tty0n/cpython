@@ -37,10 +37,10 @@ known_word = leaf('known_word', [lltype.Signed])
 class Known(object):
     _immutable_fields_ = ['int_type?', 'float_type?', 'true?', 'false?', 'none?', 'function_type?', 'list_type?', 'tuple_type?',
                           'text_type?', 'range_type?', 'type_type?', 'method_type?', 'tracing?', 'dict_type?', 'set_type?', 'bytes_type?',
-                          'frozenset_type?', 'builtin_type?', 'len?', 'isinstance?', 'dict_get?', 'list_append?']
+                          'frozenset_type?', 'builtin_type?', 'len?', 'isinstance?', 'dict_get?', 'list_append?', 'vectorcall?']
     int_type = float_type = true = false = none = 0
     function_type = list_type = tuple_type = text_type = range_type = type_type = method_type = tracing = 0
-    dict_type = set_type = bytes_type = frozenset_type = builtin_type = len = isinstance = dict_get = list_append = 0
+    dict_type = set_type = bytes_type = frozenset_type = builtin_type = len = isinstance = dict_get = list_append = vectorcall = 0
 
     def fill(self):
         if self.true != 0:
@@ -53,6 +53,7 @@ class Known(object):
         self.dict_type, self.set_type, self.bytes_type = known_word(13), known_word(14), known_word(15)
         self.frozenset_type, self.builtin_type = known_word(16), known_word(17)
         self.len, self.isinstance, self.dict_get, self.list_append = known_word(18), known_word(19), known_word(20), known_word(21)
+        self.vectorcall = known_word(22)
 
 
 known = Known()
