@@ -582,6 +582,7 @@ choose(void *unused)
 {
     int guest = wanted && !is_watched(owner->interp);
     _PyInterpreterState_SetEvalFrameFunc(owner->interp, guest ? evaluate : _PyEval_EvalFrameDefault);
+    _PyInterpreterState_SetEvalFrameAllowSpecialization(owner->interp, guest);
     return 0;
 }
 
