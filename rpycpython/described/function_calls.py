@@ -44,6 +44,8 @@ class CConfig(object):
     METHOD_SELF = rffi_platform.ConstantInteger('offsetof(PyMethodObject, im_self) / 8')
     INSTRUMENTED = rffi_platform.ConstantInteger('offsetof(PyCodeObject, _co_instrumentation_version) / 8')
     MONITORING = rffi_platform.ConstantInteger('offsetof(PyCodeObject, _co_monitoring) / 8')
+    ACTIVE = rffi_platform.ConstantInteger('offsetof(_PyCoMonitoringData, active_monitors) / 8')
+    ACTIVE_WORDS = rffi_platform.ConstantInteger('sizeof(_Py_LocalMonitors) / 8')
     PREVIOUS = rffi_platform.ConstantInteger('offsetof(_PyInterpreterFrame, previous) / 8')
     FUNCTION = rffi_platform.ConstantInteger('offsetof(_PyInterpreterFrame, f_funcobj) / 8')
     EXECUTABLE = rffi_platform.ConstantInteger('offsetof(_PyInterpreterFrame, f_executable) / 8')
@@ -81,9 +83,19 @@ def code_of(function):
     return codes.find(version)
 
 
+@jit.unroll_safe
+def is_monitored(code):
+    data = load(code.address, layout['MONITORING'])
+    if data != 0:
+        for i in range(layout['ACTIVE_WORDS']):
+            if load(data, layout['ACTIVE'] + i) != 0:
+                return True
+    return False
+
+
 def fits(code, tstate):
     room = load_thread(tstate, layout['LIMIT']) - load_thread(tstate, layout['TOP'])
-    return (load(code.address, layout['MONITORING']) == 0 and room > code.frame_size and
+    return (not is_monitored(code) and room > code.frame_size and
             load_thread_int(tstate, layout['RECURSION']) > 1)
 
 
@@ -151,6 +163,14 @@ def run(held, code, tstate, pc, oparg, function, called, given):
         return None
 
 
+def push_result(held, code, pc, result):
+    held.push(result)
+    if is_monitored(code):
+        held.complete()
+        return RETURNED
+    return pc + 3
+
+
 def ask_constructor(kind, tag):
     return host_constructor(kind)
 
@@ -171,8 +191,7 @@ def construct(held, code, tstate, pc, oparg, kind):
     held.put(oparg + 1, Ref(made))
     result = run(held, code, tstate, pc, oparg, init | 1, code_of(init), oparg + 1)
     if isinstance(result, Ref) and result.word | 1 == known.none:
-        held.push(Ref(made))
-        return pc + 3
+        return push_result(held, code, pc, Ref(made))
     if result is not None:
         held.push(result)
         held.complete()
@@ -205,8 +224,7 @@ def call(held, code, tstate, pc, oparg):
     result = run(held, code, tstate, pc, oparg, word, called, given)
     if result is None:
         return RETURNED
-    held.push(result)
-    return pc + 3
+    return push_result(held, code, pc, result)
 
 
 @describes('RESUME')
