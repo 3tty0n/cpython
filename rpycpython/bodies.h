@@ -104,6 +104,8 @@ is_monitored(_PyInterpreterFrame *frame)
     return data != NULL && memcmp(&data->active_monitors, &none, sizeof none) != 0;
 }
 
+static void make_way(void);
+
 static void
 hand_over(_PyInterpreterFrame *frame, PyThreadState *tstate)
 {
@@ -126,6 +128,7 @@ next_instruction(_PyInterpreterFrame *frame, _PyStackRef *stack_pointer, PyThrea
     }
     frame->instr_ptr = next_instr;
     if (is_monitored(frame)) {
+        make_way();
         hand_over(frame, tstate);
         return NULL;
     }

@@ -98,7 +98,10 @@ static PyObject *
 evaluate(PyThreadState *tstate, _PyInterpreterFrame *frame, int throwflag)
 {
     long code = 0;
-    if (!throwflag && tstate == owner && !is_monitored(frame) && is_taken(_PyFrame_GetCode(frame))) {
+    if (is_monitored(frame)) {
+        make_way();
+    }
+    else if (!throwflag && tstate == owner && is_taken(_PyFrame_GetCode(frame))) {
         code = code_of(_PyFrame_GetCode(frame));
     }
     if (code == 0) {
@@ -560,10 +563,60 @@ guest_report(long op)
             PyUnicode_AsUTF8(_PyFrame_GetCode(running->frame)->co_qualname));
 }
 
+static int wanted;
+
+static int
+is_watched(PyInterpreterState *interp)
+{
+    for (int tool = 0; tool < PY_MONITORING_SYS_PROFILE_ID; tool++) {
+        for (int event = 0; event < _PY_MONITORING_EVENTS; event++) {
+            if (interp->monitoring_callables[tool][event] != NULL) {
+                return 1;
+            }
+        }
+    }
+    return interp->sys_profiling_threads != 0 || interp->sys_tracing_threads != 0;
+}
+
+static int
+choose(void *unused)
+{
+    int guest = wanted && !is_watched(owner->interp);
+    _PyInterpreterState_SetEvalFrameFunc(owner->interp, guest ? evaluate : _PyEval_EvalFrameDefault);
+    return 0;
+}
+
+static int
+hear(const char *event, PyObject *args, void *unused)
+{
+    if (strcmp(event, "sys.monitoring.register_callback") == 0 || strcmp(event, "sys.setprofile") == 0 ||
+        strcmp(event, "sys.settrace") == 0) {
+        Py_AddPendingCall(choose, NULL);
+    }
+    return 0;
+}
+
+static void
+make_way(void)
+{
+    static int hears;
+    if (!is_watched(owner->interp)) {
+        return;
+    }
+    _PyInterpreterState_SetEvalFrameFunc(owner->interp, _PyEval_EvalFrameDefault);
+    if (!hears) {
+        hears = 1;
+        if (PySys_AddAuditHook(hear, NULL) < 0) {
+            PyErr_Clear();
+        }
+    }
+}
+
 static PyObject *
 enable(PyObject *module, PyObject *flag)
 {
-    _PyInterpreterState_SetEvalFrameFunc(PyInterpreterState_Get(), flag == Py_True ? evaluate : _PyEval_EvalFrameDefault);
+    wanted = flag == Py_True;
+    choose(NULL);
     Py_RETURN_NONE;
 }
 
