@@ -1,4 +1,4 @@
-from rpython.rlib.hostcounts import count_down, count_up, is_last_count
+from rpython.rlib.hostcounts import host_counts
 from rpython.rtyper.lltypesystem import lltype, rffi
 from rpython.rtyper.tool import rffi_platform
 
@@ -20,6 +20,7 @@ class CConfig(object):
 
 layout = rffi_platform.configure(CConfig)
 DIGIT = 0x3fffffff
+count_up, count_down, is_last_count = host_counts(rffi.INT)
 DOUBLES = lltype.Ptr(lltype.Array(lltype.Float, hints={'nolength': True, 'cache_raw_reads': True}))
 
 
