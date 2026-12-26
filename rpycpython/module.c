@@ -218,7 +218,7 @@ version_of_callback(PyObject *items, PyObject *names, _PyStackRef *named)
 static void
 skip_instrumentation(PyCodeObject *code, PyThreadState *tstate)
 {
-    if (!HOST_GENERATORS && code->co_flags & CO_NO_MONITORING_EVENTS) {
+    if (!HOST_GENERATORS && code->co_flags & CO_NO_MONITORING_EVENTS && code != (PyCodeObject *)&_Py_InitCleanup) {
         code->_co_instrumentation_version = tstate->eval_breaker & ~_PY_EVAL_EVENTS_MASK;
     }
 }
