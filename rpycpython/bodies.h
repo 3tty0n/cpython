@@ -27,7 +27,8 @@
 
 #define _Py_TAIL_CALL_INTERP 1
 #define ENABLE_SPECIALIZATION SPECIALISED_BODIES
-#define IS_PEP523_HOOKED(tstate) 1
+#define IS_PEP523_HOOKED(tstate) (!MOVED_ARGUMENTS || opcode == SEND || opcode == SEND_GEN || opcode == FOR_ITER || \
+                                  opcode == FOR_ITER_GEN || opcode == CALL_ALLOC_AND_ENTER_INIT)
 #define IS_JIT_TRACING() 0
 #define STOP_TRACING() ((void)0)
 
@@ -35,7 +36,9 @@
 #define DISPATCH_SAME_OPARG() return instruction_funcptr_handler_table[next_instr->op.code](frame, stack_pointer, tstate, next_instr, oparg)
 #define DISPATCH_GOTO() UNREACHED()
 #define DISPATCH_GOTO_NON_TRACING() UNREACHED()
-#define DISPATCH_INLINED(frame) UNREACHED()
+#define DISPATCH_INLINED(callee) \
+    _PyFrame_SetStackPointer(frame, stack_pointer); \
+    return run_callee(callee, tstate)
 #define JUMP_TO_PREDICTED(name) return _TAIL_CALL_##name(frame, stack_pointer, tstate, this_instr, oparg)
 
 #define PARAMS _PyInterpreterFrame *frame, _PyStackRef *stack_pointer, PyThreadState *tstate, _Py_CODEUNIT *next_instr, int oparg
@@ -72,7 +75,6 @@ enum {in_label = 0, LABELS(FAILED)};
 LABELS(FORWARD)
 
 typedef struct Activation {
-    _PyEntryFrame entry;
     struct Activation *outer;
     _PyInterpreterFrame *frame;
     int failed;
@@ -119,12 +121,18 @@ hand_over(_PyInterpreterFrame *frame, PyThreadState *tstate)
     }
 }
 
+static _Py_CODEUNIT *run_callee(_PyInterpreterFrame *callee, PyThreadState *tstate);
+
 static _Py_CODEUNIT *
 next_instruction(_PyInterpreterFrame *frame, _PyStackRef *stack_pointer, PyThreadState *tstate, _Py_CODEUNIT *next_instr)
 {
     _PyFrame_SetStackPointer(frame, stack_pointer);
     if (frame != running->frame) {
-        return NULL;
+        if (frame->previous != running->frame) {
+            return NULL;
+        }
+        tstate->py_recursion_remaining++;
+        return run_callee(frame, tstate);
     }
     frame->instr_ptr = next_instr;
     if (is_monitored(frame)) {

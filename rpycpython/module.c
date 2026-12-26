@@ -69,22 +69,21 @@ guest_returned(long frame_word, long tstate_word, long next_instr)
 }
 
 static inline void
-enter(Activation *here, PyThreadState *tstate, _PyInterpreterFrame *frame)
+enter(_PyEntryFrame *here, PyThreadState *tstate, _PyInterpreterFrame *frame)
 {
-    _PyInterpreterFrame *entry = &here->entry.frame;
+    _PyInterpreterFrame *entry = &here->frame;
     entry->f_executable = PyStackRef_None;
     entry->previous = tstate->current_frame;
     entry->instr_ptr = _PyFrame_GetBytecode(frame);
-    entry->stackpointer = here->entry.stack;
+    entry->stackpointer = here->stack;
     entry->owner = FRAME_OWNED_BY_INTERPRETER;
     entry->visited = 0;
     entry->return_offset = 0;
 #ifdef Py_DEBUG
     entry->lltrace = 0;
 #endif
-    here->entry.stack[0] = PyStackRef_NULL;
-    here->outer = running;
-    here->frame = frame;
+    here->stack[0] = PyStackRef_NULL;
+    frame->previous = entry;
 }
 
 static int
@@ -93,16 +92,40 @@ is_taken(PyCodeObject *code)
     return !HOST_GENERATORS || !(code->co_flags & (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR));
 }
 
+static long
+choose_code(PyThreadState *tstate, _PyInterpreterFrame *frame)
+{
+    if (is_monitored(frame)) {
+        make_way();
+        return 0;
+    }
+    return tstate == owner && is_taken(_PyFrame_GetCode(frame)) ? code_of(_PyFrame_GetCode(frame)) : 0;
+}
+
+static void
+run(long code, PyThreadState *tstate, _PyInterpreterFrame *frame)
+{
+    guest_frames++;
+    Activation here = {.outer = running, .frame = frame};
+    running = &here;
+    _PyInterpreterFrame *caller = frame->previous;
+    tstate->current_frame = frame;
+    long next_instr = (long)label_start_frame(frame, NULL, tstate, NULL, 0, 1);
+    long result = next_instr == 0 || next_instr & 1 ? 0 : guest_evaluate(code, (long)frame, (long)tstate, next_instr);
+    if (result == NOT_STARTED) {
+        guest_hand_over((long)frame, (long)tstate);
+    }
+    else if (result != 0) {
+        *caller->stackpointer++ = (_PyStackRef){.bits = (uintptr_t)result};
+    }
+    running = here.outer;
+    tstate->current_frame = caller;
+}
+
 static PyObject *
 evaluate(PyThreadState *tstate, _PyInterpreterFrame *frame, int throwflag)
 {
-    long code = 0;
-    if (is_monitored(frame)) {
-        make_way();
-    }
-    else if (!throwflag && tstate == owner && is_taken(_PyFrame_GetCode(frame))) {
-        code = code_of(_PyFrame_GetCode(frame));
-    }
+    long code = throwflag ? 0 : choose_code(tstate, frame);
     if (code == 0) {
         host_frames++;
         return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
@@ -111,23 +134,37 @@ evaluate(PyThreadState *tstate, _PyInterpreterFrame *frame, int throwflag)
         _PyEval_FrameClearAndPop(tstate, frame);
         return NULL;
     }
-    guest_frames++;
-    Activation here;
-    enter(&here, tstate, frame);
-    running = &here;
-    frame->previous = &here.entry.frame;
-    tstate->current_frame = frame;
-    _Py_CODEUNIT *next_instr = label_start_frame(frame, NULL, tstate, NULL, 0, 1);
-    long result = next_instr == NULL ? 0 : guest_evaluate(code, (long)frame, (long)tstate, (long)next_instr);
-    if (result == NOT_STARTED) {
-        guest_hand_over((long)frame, (long)tstate);
+    _PyEntryFrame entry;
+    enter(&entry, tstate, frame);
+    run(code, tstate, frame);
+    tstate->current_frame = entry.frame.previous;
+    return PyStackRef_IsNull(entry.stack[0]) ? NULL : PyStackRef_AsPyObjectSteal(entry.stack[0]);
+}
+
+static _Py_CODEUNIT *
+run_callee(_PyInterpreterFrame *callee, PyThreadState *tstate)
+{
+    _PyInterpreterFrame *caller = callee->previous;
+    long code = tstate->interp->eval_frame == evaluate ? choose_code(tstate, callee) : 0;
+    if (code == 0) {
+        tstate->current_frame = caller;
+        PyObject *result = _PyEval_EvalFrame(tstate, callee, 0);
+        if (result != NULL) {
+            *caller->stackpointer++ = PyStackRef_FromPyObjectSteal(result);
+        }
     }
-    else if (result != 0) {
-        here.entry.stack[0].bits = (uintptr_t)result;
+    else if (_Py_EnterRecursiveCallTstate(tstate, "")) {
+        tstate->current_frame = caller;
+        _PyEval_FrameClearAndPop(tstate, callee);
     }
-    running = here.outer;
-    tstate->current_frame = here.entry.frame.previous;
-    return PyStackRef_IsNull(here.entry.stack[0]) ? NULL : PyStackRef_AsPyObjectSteal(here.entry.stack[0]);
+    else {
+        run(code, tstate, callee);
+    }
+    _PyStackRef *stack_pointer = _PyFrame_GetStackPointer(caller);
+    if (_PyErr_Occurred(tstate)) {
+        return failed(caller, stack_pointer, caller->instr_ptr, FAILED_error);
+    }
+    return next_instruction(caller, stack_pointer, tstate, caller->instr_ptr + caller->return_offset);
 }
 
 long
