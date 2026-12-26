@@ -171,6 +171,20 @@ class GeneratorsTest(unittest.TestCase):
             with self.subTest(give=give.__name__):
                 self.assertEqual(check(give, wanted), 0)
 
+    def test_an_expression_is_suspended_with_a_counter_on_its_stack(self):
+        class Field:
+            def __init__(self, wanted, hidden):
+                self.wanted, self.hidden = wanted, hidden
+
+        def pick(fields):
+            return tuple(f for f in fields if f.wanted and not f.hidden)
+
+        shapes = [[Field(*pair) for pair in pairs] for pairs in
+                  ([(1, 0), (1, 0)], [], [(1, 1), (0, 1), (1, 0)], [(0, 0)] * 3, [(1, 0)] * 5, [(0, 1)])]
+        for k in range(COUNT):
+            fields = shapes[k * k % 6 if k > COUNT // 2 else 0]
+            self.assertEqual(pick(fields), tuple([f for f in fields if f.wanted and not f.hidden]))
+
     def test_next_takes_no_coroutine(self):
         async def answer():
             return 1

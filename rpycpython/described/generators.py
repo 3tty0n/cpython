@@ -267,7 +267,7 @@ def return_from_generator(held, code, tstate, pc, oparg):
 
 
 def lasting(word):
-    return word if word == EMPTY else owned(word)
+    return owned(word) if word & 3 == EMPTY and word != EMPTY else word
 
 
 @describes('RETURN_GENERATOR')
