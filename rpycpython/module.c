@@ -32,19 +32,28 @@ code_dies(PyCodeEvent event, PyCodeObject *code)
     return 0;
 }
 
+static _Py_CODEUNIT *
+text_of(PyCodeObject *code)
+{
+    _Py_CODEUNIT *text = calloc(Py_SIZE(code), sizeof(_Py_CODEUNIT));
+    for (Py_ssize_t i = 0; text != NULL && i < Py_SIZE(code); i += 1 + _PyOpcode_Caches[text[i].op.code]) {
+        text[i] = _Py_GetBaseCodeUnit(code, (int)i);
+    }
+    return text;
+}
+
 static long
 code_of(PyCodeObject *code)
 {
     uint32_t version = code->co_version;
     uint64_t *place = &recent[version % RECENT];
     if ((uint32_t)*place != version) {
-        PyObject *text = version == 0 ? NULL : PyCode_GetCode(code);
+        _Py_CODEUNIT *text = version == 0 ? NULL : text_of(code);
         if (text == NULL) {
-            PyErr_Clear();
             return 0;
         }
-        long adopted = guest_adopt((long)code, PyBytes_AS_STRING(text), PyBytes_GET_SIZE(text));
-        Py_DECREF(text);
+        long adopted = guest_adopt((long)code, (char *)text, Py_SIZE(code) * sizeof(_Py_CODEUNIT));
+        free(text);
         *place = (uint64_t)adopted << 32 | version;
     }
     return (long)(*place >> 32);

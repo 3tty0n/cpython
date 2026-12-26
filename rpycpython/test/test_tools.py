@@ -1,4 +1,5 @@
 import sys
+import tracemalloc
 import unittest
 
 import rpycpython
@@ -194,6 +195,22 @@ class ToolsTest(unittest.TestCase):
             before = rpycpython.stats()['guest_frames']
             scope['outer'](iter(range(10 ** 6)).__next__)
         self.assertLess(rpycpython.stats()['guest_frames'] - before, 2000)
+
+    def test_memory_of_the_guest_is_not_traced(self):
+        def first_call(on):
+            scope = {}
+            exec('def fresh(): pass', scope)
+            fresh, traced = scope['fresh'], tracemalloc.get_traced_memory
+            rpycpython.enable(on)
+            tracemalloc.start()
+            traced()
+            before = traced()[0]
+            fresh()
+            after = traced()[0]
+            tracemalloc.stop()
+            return after - before
+        self.assertEqual(first_call(True), first_call(False))
+        rpycpython.enable(True)
 
     def test_the_guest_is_off(self):
         rpycpython.enable(False)
