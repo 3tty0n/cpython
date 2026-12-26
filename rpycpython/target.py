@@ -21,7 +21,7 @@ def get_additional_config_options():
                    cmdline='--host-generators'),
         BoolOption('moved_arguments', 'let a body of the host move the arguments of a call into the new frame in place of copying them',
                    default=True, cmdline='--moved-arguments'),
-        BoolOption('known_callbacks', 'the host changes the memory of the guest only through the callbacks', default=False,
+        BoolOption('known_callbacks', 'the host changes the memory of the guest only through the callbacks', default=True,
                    cmdline='--known-callbacks'),
         BoolOption('check', 'use the descriptions outside of traces too and report a declined one that changed something',
                    default=False, cmdline='--check'),
