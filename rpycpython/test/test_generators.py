@@ -112,6 +112,24 @@ class GeneratorsTest(unittest.TestCase):
             builtins.sum = original
         self.assertEqual(consume(COUNT), sum(range(COUNT)))
 
+    def test_next_takes_no_coroutine(self):
+        async def answer():
+            return 1
+
+        def attempt(make):
+            item = make()
+            try:
+                return next(item, None)
+            except TypeError as error:
+                return str(error)
+            finally:
+                item.close()
+
+        def steps(n):
+            return {attempt(answer) for _ in range(n)}
+
+        self.assertEqual(steps(COUNT), {"'coroutine' object is not an iterator"})
+
     def test_running_generator(self):
         def running():
             for _ in range(COUNT):
