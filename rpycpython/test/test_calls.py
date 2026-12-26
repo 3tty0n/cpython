@@ -1,4 +1,6 @@
+import subprocess
 import sys
+import sysconfig
 import unittest
 import weakref
 
@@ -88,6 +90,19 @@ class CallTest(unittest.TestCase):
         for i in range(COLD):
             with self.assertRaises(RecursionError):
                 step(10 ** 6, last=0)
+
+    @unittest.skipUnless(sysconfig.get_config_var('PY_HAVE_PERF_TRAMPOLINE'), 'needs the trampoline of perf')
+    def test_evaluator_of_perf_stays(self):
+        program = '''
+import os, rpycpython
+rpycpython.enable(True)
+def watched(): pass
+watched()
+print(any('watched' in line for line in open('/tmp/perf-%d.map' % os.getpid())), rpycpython.stats()['guest_frames'])
+os.unlink('/tmp/perf-%d.map' % os.getpid())
+'''
+        run = subprocess.run([sys.executable, '-X', 'perf', '-c', program], capture_output=True, text=True)
+        self.assertEqual(run.stdout.split(), ['True', '0'], run.stderr)
 
 
 if __name__ == '__main__':

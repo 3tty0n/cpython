@@ -631,12 +631,20 @@ is_watched(PyInterpreterState *interp)
     return interp->sys_profiling_threads != 0 || interp->sys_tracing_threads != 0;
 }
 
+static void
+install(int guest)
+{
+    _PyFrameEvalFunction now = _PyInterpreterState_GetEvalFrameFunc(owner->interp);
+    if (now == evaluate || now == _PyEval_EvalFrameDefault) {
+        _PyInterpreterState_SetEvalFrameFunc(owner->interp, guest ? evaluate : _PyEval_EvalFrameDefault);
+        _PyInterpreterState_SetEvalFrameAllowSpecialization(owner->interp, guest);
+    }
+}
+
 static int
 choose(void *unused)
 {
-    int guest = wanted && !is_watched(owner->interp);
-    _PyInterpreterState_SetEvalFrameFunc(owner->interp, guest ? evaluate : _PyEval_EvalFrameDefault);
-    _PyInterpreterState_SetEvalFrameAllowSpecialization(owner->interp, guest);
+    install(wanted && !is_watched(owner->interp));
     return 0;
 }
 
@@ -657,7 +665,7 @@ make_way(void)
     if (!is_watched(owner->interp)) {
         return;
     }
-    _PyInterpreterState_SetEvalFrameFunc(owner->interp, _PyEval_EvalFrameDefault);
+    install(0);
     if (!hears) {
         hears = 1;
         if (PySys_AddAuditHook(hear, NULL) < 0) {
