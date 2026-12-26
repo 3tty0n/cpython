@@ -213,7 +213,7 @@ class BindingTest(unittest.TestCase):
                 exec(STOPPED % kind, scope)
                 found.add(scope['loop'](120))
             self.assertEqual(len(found), 1, kind)
-        rpycpython.set_param('trace_limit=default')
+        rpycpython.set_param('trace_limit=6000')
 
     def test_operators(self):
         self.compare(OPERATORS)
