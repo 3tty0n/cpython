@@ -8,12 +8,15 @@ import unittest
 import rpycpython
 
 
-def stack_limit():
+def stack_words():
     with open('/proc/self/maps') as maps:
         base = min(int(line.split('-')[0], 16) for line in maps if line.rstrip().endswith(os.path.realpath(rpycpython.__file__)))
     names = subprocess.run(['nm', rpycpython.__file__], capture_output=True, text=True).stdout.splitlines()
     place = [int(line.split()[0], 16) for line in names if line.endswith(' rpy_stacktoobig')]
-    return ctypes.c_long.from_address(base + place[0] + ctypes.sizeof(ctypes.c_void_p)) if place else None
+    if not place:
+        return None
+    limit = base + place[0] + ctypes.sizeof(ctypes.c_void_p)
+    return ctypes.c_long.from_address(limit), ctypes.c_byte.from_address(limit + ctypes.sizeof(ctypes.c_long))
 
 
 def work(n):
@@ -36,9 +39,11 @@ def down(depth, n):
 @unittest.skipUnless(shutil.which('nm') and sys.platform == 'linux', 'finds the limit of the stack with nm')
 class StackEndTest(unittest.TestCase):
     def test_every_place_can_be_refused(self):
-        limit = stack_limit()
-        if limit is None:
+        words = stack_words()
+        if words is None:
             self.skipTest('the library has no symbols')
+        limit, may_refuse = words
+        self.assertEqual(may_refuse.value, 1)
         for _ in range(300):
             down(3, 5)
         work(2000)
@@ -50,6 +55,7 @@ class StackEndTest(unittest.TestCase):
             got = down(200, 5000)
             limit.value = before
             self.assertEqual(got, wanted, room)
+            self.assertEqual(may_refuse.value, 1, room)
 
 
 if __name__ == '__main__':
