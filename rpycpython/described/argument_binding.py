@@ -2,7 +2,7 @@ from rpython.rlib import jit
 from rpython.rtyper.lltypesystem import lltype
 from rpython.rtyper.tool import rffi_platform
 
-from rpycpython.border import discard, show_line
+from rpycpython.border import discard, reference_to, show_line
 from rpycpython.described.builtin_functions import find_in_dict
 from rpycpython.described.builtin_functions import layout as containers
 from rpycpython.described.data_structures import MOST, items_of, new_tuple, size_of
@@ -181,7 +181,7 @@ class Call(object):
             source = binding.sources[i]
             bound.append(Ref(owned(default_of(function, called, i) | 1)) if source == MISSING else self.settled(held, source))
         if called.varargs:
-            bound.append(Ref(packed))
+            bound.append(Ref(reference_to(packed)))
         if called.varkeywords:
             bound.append(Ref(keywords))
         word = owned(self.function)
