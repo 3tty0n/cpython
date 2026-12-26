@@ -218,9 +218,16 @@ version_of_callback(PyObject *items, PyObject *names, _PyStackRef *named)
 static void
 skip_instrumentation(PyCodeObject *code, PyThreadState *tstate)
 {
-    if (code->co_flags & CO_NO_MONITORING_EVENTS) {
+    if (!HOST_GENERATORS && code->co_flags & CO_NO_MONITORING_EVENTS) {
         code->_co_instrumentation_version = tstate->eval_breaker & ~_PY_EVAL_EVENTS_MASK;
     }
+}
+
+static PyObject *
+evaluate_in_host(PyThreadState *tstate, _PyInterpreterFrame *frame, int throwflag)
+{
+    skip_instrumentation(_PyFrame_GetCode(frame), tstate);
+    return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
 }
 
 static void
@@ -341,7 +348,7 @@ evaluate(PyThreadState *tstate, _PyInterpreterFrame *frame, int throwflag)
     long code = throwflag ? 0 : choose_code(tstate, frame);
     if (code == 0) {
         host_frames++;
-        return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
+        return evaluate_in_host(tstate, frame, throwflag);
     }
     if (_Py_EnterRecursiveCallTstate(tstate, "")) {
         _PyEval_FrameClearAndPop(tstate, frame);
@@ -365,6 +372,7 @@ run_callee(_PyInterpreterFrame *callee, PyThreadState *tstate)
     long code = tstate->interp->eval_frame == evaluate ? choose_code(tstate, callee) : 0;
     if (code == 0) {
         tstate->current_frame = caller;
+        skip_instrumentation(_PyFrame_GetCode(callee), tstate);
         PyObject *result = _PyEval_EvalFrame(tstate, callee, 0);
         if (result != NULL) {
             *caller->stackpointer++ = PyStackRef_FromPyObjectSteal(result);

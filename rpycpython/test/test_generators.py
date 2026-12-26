@@ -100,6 +100,26 @@ class GeneratorsTest(unittest.TestCase):
             self.assertEqual(found, consume(n))
         self.assertEqual(consume(COUNT), expected)
 
+    def test_a_consumer_that_the_host_runs_while_events_are_monitored(self):
+        monitoring = sys.monitoring
+        monitoring.use_tool_id(3, 'test')
+        self.addCleanup(monitoring.free_tool_id, 3)
+        lines = []
+        monitoring.register_callback(3, monitoring.events.LINE, lambda code, line: lines.append(code.co_name))
+        self.addCleanup(monitoring.register_callback, 3, monitoring.events.LINE, None)
+
+        def consume(n, watched):
+            if watched:
+                monitoring.set_events(3, monitoring.events.LINE)
+            found = sum(x for x in range(n)), max((x for x in range(n)), default=0), sorted((x for x in range(n)), key=lambda x: -x)[-1]
+            monitoring.set_events(3, 0)
+            return found
+
+        for k in range(COUNT // 20):
+            self.assertEqual(consume(5, k % 7 == 3), (10, 4, 0))
+        self.assertTrue(lines)
+        self.assertNotIn('sum', lines)
+
     def test_a_replaced_builtin(self):
         def consume(n):
             return sum(x for x in range(n))
