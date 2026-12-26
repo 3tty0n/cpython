@@ -108,12 +108,16 @@ class GeneratorsTest(unittest.TestCase):
         monitoring.register_callback(3, monitoring.events.LINE, lambda code, line: lines.append(code.co_name))
         self.addCleanup(monitoring.register_callback, 3, monitoring.events.LINE, None)
 
-        def consume(n, watched):
-            if watched:
-                monitoring.set_events(3, monitoring.events.LINE)
-            found = sum(x for x in range(n)), max((x for x in range(n)), default=0), sorted((x for x in range(n)), key=lambda x: -x)[-1]
+        def watched():
+            monitoring.set_events(3, monitoring.events.LINE)
+            found = sum(range(3))
             monitoring.set_events(3, 0)
             return found
+
+        def consume(n, watch):
+            if watch:
+                watched()
+            return sum(x for x in range(n)), max((x for x in range(n)), default=0), sorted((x for x in range(n)), key=lambda x: -x)[-1]
 
         for k in range(COUNT // 20):
             self.assertEqual(consume(5, k % 7 == 3), (10, 4, 0))
