@@ -35,7 +35,7 @@ def arguments(choice, names):
     count = choice.randrange(5)
     parts = [choice.choice(VALUES) for _ in range(count)]
     if choice.random() < 0.3:
-        parts = ['*(%s)' % ''.join(part + ', ' for part in parts)]
+        parts = ['*(%s)' % ''.join(part + ', ' for part in parts)] + ['**{}'] * (choice.random() < 0.3)
     if choice.random() < 0.6:
         chosen = choice.sample(names + ['x', 'y'], choice.randrange(min(3, len(names) + 2) + 1))
         parts += ['%s=%s' % (name, choice.choice(VALUES)) for name in chosen]

@@ -4,6 +4,7 @@ from rpython.rtyper.tool import rffi_platform
 
 from rpycpython.border import discard, show_line
 from rpycpython.described.builtin_functions import find_in_dict
+from rpycpython.described.builtin_functions import layout as containers
 from rpycpython.described.data_structures import MOST, items_of, new_tuple, size_of
 from rpycpython.described.data_structures import layout as sizes
 from rpycpython.described.function_calls import allocate, code_of, constructor_of, fits, push_constructed, push_result, run
@@ -147,7 +148,7 @@ class Call(object):
         return new_keywords(len(rest), words[0], words[1], words[2], words[3], words[4], words[5], words[6], words[7])
 
     @jit.unroll_safe
-    def perform(self, held, code, tstate, pc, after, taken, arguments=EMPTY):
+    def perform(self, held, code, tstate, pc, after, taken, others):
         function = self.function & ~3
         called = code_of(function)
         if called is None or not called.plain or not fits(called, tstate):
@@ -189,7 +190,8 @@ class Call(object):
         for i in binding.rest:
             drop(self.word(held, positional + i))
         discard(held, code.at(pc), self.closing)
-        discard(held, code.at(pc), arguments)
+        for other in others:
+            discard(held, code.at(pc), other)
         result = run(held, code, tstate, pc, word, called, bound[:])
         if made != 0:
             return push_constructed(held, code, after, result, made)
@@ -206,7 +208,7 @@ def call(held, code, tstate, pc, oparg):
     function = held.peek(oparg + 2)
     if not isinstance(function, Ref):
         return DECLINED
-    return Call(function, held.peek(oparg + 1), peek_all(held, oparg, 0), 0, 0).perform(held, code, tstate, pc, pc + 3, oparg + 2)
+    return Call(function, held.peek(oparg + 1), peek_all(held, oparg, 0), 0, 0).perform(held, code, tstate, pc, pc + 3, oparg + 2, [])
 
 
 @describes('CALL_KW')
@@ -218,14 +220,19 @@ def call_with_keywords(held, code, tstate, pc, oparg):
     if known_names == 0:
         return DECLINED
     call = Call(function, held.peek(oparg + 2), peek_all(held, oparg, 1), known_names, 1)
-    return call.perform(held, code, tstate, pc, pc + 3, oparg + 3, names.word)
+    return call.perform(held, code, tstate, pc, pc + 3, oparg + 3, [names.word])
+
+
+def is_empty(keywords):
+    address = keywords & ~3
+    return address == 0 or load(address, objects['TYPE']) == known.dict_type and load(address, containers['DICT']) == 0
 
 
 @describes('CALL_FUNCTION_EX')
 @jit.unroll_safe
 def call_with_unpacked(held, code, tstate, pc, oparg):
     keywords, arguments, receiver, function = held.peek(1), held.peek(2), held.peek(3), held.peek(4)
-    if not (isinstance(keywords, Ref) and keywords.word == EMPTY and isinstance(arguments, Ref) and isinstance(function, Ref)):
+    if not (isinstance(keywords, Ref) and isinstance(arguments, Ref) and isinstance(function, Ref)) or not is_empty(keywords.word):
         return DECLINED
     address = arguments.word & ~3
     if load(address, objects['TYPE']) != known.tuple_type:
@@ -235,4 +242,4 @@ def call_with_unpacked(held, code, tstate, pc, oparg):
         return DECLINED
     call = Call(function, receiver, [Ref(load(items_of(address), i) | 1) for i in range(n)], 0, 0)
     call.apart = len(call.given)
-    return call.perform(held, code, tstate, pc, pc + 1, 4, arguments.word)
+    return call.perform(held, code, tstate, pc, pc + 1, 4, [arguments.word, keywords.word])
