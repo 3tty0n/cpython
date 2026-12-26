@@ -31,6 +31,19 @@
 #define IS_JIT_TRACING() 0
 #define STOP_TRACING() ((void)0)
 
+#ifdef Py_DEBUG
+static inline _Py_CODEUNIT
+consumer_unit(PyCodeObject *code, int i)
+{
+    _Py_CODEUNIT unit = _Py_GetBaseCodeUnit(code, i);
+    if (unit.op.code == CALL) {
+        unit.op.code = FOR_ITER;
+    }
+    return unit;
+}
+#define _Py_GetBaseCodeUnit consumer_unit
+#endif
+
 #define UNREACHED() __builtin_trap()
 #define DISPATCH_SAME_OPARG() return instruction_funcptr_handler_table[next_instr->op.code](frame, stack_pointer, tstate, next_instr, oparg)
 #define DISPATCH_GOTO() UNREACHED()
