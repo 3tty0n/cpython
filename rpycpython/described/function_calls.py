@@ -1,7 +1,7 @@
 from rpython.rlib import jit
 from rpython.rlib.hostlookups import LookupDomain
 from rpython.rlib.objectmodel import always_inline
-from rpython.rlib.rstackovf import StackOverflow
+from rpython.rlib.rstackovf import NotStarted
 from rpython.rtyper.lltypesystem import lltype
 from rpython.rtyper.tool import rffi_platform
 
@@ -155,7 +155,7 @@ def interpret_from(code, tstate, pc, held):
     from rpycpython.interp import interpret
     try:
         return interpret(code, tstate, pc, held)
-    except StackOverflow:
+    except NotStarted:
         held.complete()
         hand_over(held.frame, tstate)
         return None
