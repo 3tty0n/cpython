@@ -8,11 +8,12 @@ from rpycpython.codes import codes
 from rpycpython.described.function_calls import (activation_of, allow_levels, begins_chunk, call, enter_frame, interpret_from, is_seen,
                                                  may_enter, outlive, pop_frame, push_result, release, words_of)
 from rpycpython.described.function_calls import layout as calls
-from rpycpython.groups import DECLINED, LEFT, group, returned_to
+from rpycpython.groups import DECLINED, LEFT, group, numbers, returned_to
 from rpycpython.held import EMPTY, Ref
 from rpycpython.host import functions, internals
 from rpycpython.host import layout as frames
 from rpycpython.numbers import allocation, drop, known, layout as objects, leaf, owned, retain_counted
+from rpycpython.options import described
 from rpycpython.raw import (fixed, load, load_constant, load_fixed, load_frame, load_int, load_state, load_thread, store_frame, store_state,
                             store_thread)
 
@@ -20,6 +21,7 @@ describes = group('generators')
 allocate = allocation('new_generator', [lltype.Signed])
 is_consumer = leaf('is_consumer', [lltype.Signed])
 host_shim = functions('guest_shim', [lltype.Signed] * 4, lltype.Signed, raises=False)
+replace_consumer = functions('guest_replace_consumer', [lltype.Signed] * 2, lltype.Void, raises=False)
 stop = functions('guest_stop', [lltype.Signed], lltype.Void, raises=False)
 
 
@@ -63,10 +65,11 @@ def leave_frame(frame, tstate, state):
 
 
 def is_generator(value):
-    if not isinstance(value, Ref):
-        return False
-    kind = load(value.word & ~3, objects['TYPE'])
-    return kind == known.generator_type or kind == known.coroutine_type
+    return isinstance(value, Ref) and load(value.word & ~3, objects['TYPE']) == known.generator_type
+
+
+def is_coroutine(value):
+    return isinstance(value, Ref) and load(value.word & ~3, objects['TYPE']) == known.coroutine_type
 
 
 def frame_of(value):
@@ -100,7 +103,7 @@ def has_ended(frame):
 
 
 def step(held, code, tstate, pc, oparg, receiver, sends):
-    if not is_generator(receiver):
+    if not is_generator(receiver) and not (sends and is_coroutine(receiver)):
         return DECLINED
     frame = frame_of(receiver)
     called = waiting_code(frame, tstate)
@@ -167,6 +170,11 @@ def call_next(held, code, tstate, pc, oparg):
     return pc + 3
 
 
+def prepare(op, frame, oparg):
+    if 'generators' in described and op == numbers['CALL']:
+        replace_consumer(frame, oparg)
+
+
 def ask_consumer(callee):
     return is_consumer(callee)
 
@@ -189,7 +197,7 @@ def call_consumer(held, code, tstate, pc, oparg):
     if jit.isconstant(callee) and consumers.find(callee) == 0:
         return DECLINED
     items = held.peek(oparg)
-    if not isinstance(items, Ref) or load(items.word & ~3, objects['TYPE']) != known.generator_type:
+    if not is_generator(items):
         return DECLINED
     callee = fixed(callee) if load_fixed(callee, objects['TYPE']) != known.function_type else 0
     if callee == 0 or consumers.find(callee) == 0:
@@ -197,7 +205,7 @@ def call_consumer(held, code, tstate, pc, oparg):
     bound = 1 if receiver.word != EMPTY else 0
     if bound and load(receiver.word & ~3, objects['TYPE']) != load_constant(callee, layout['DESCRIBED_TYPE']):
         return DECLINED
-    version = code_version((items.word & ~3) + layout['FRAME'])
+    version = code_version(frame_of(items))
     shim = shims.find(callee, version, oparg, bound) if version != 0 else 0
     if shim == 0:
         return DECLINED
@@ -211,8 +219,7 @@ def call_consumer(held, code, tstate, pc, oparg):
 
 @describes('GET_ITER')
 def get_iter(held, code, tstate, pc, oparg):
-    iterable = held.peek(1)
-    if not isinstance(iterable, Ref) or load(iterable.word & ~3, objects['TYPE']) != known.generator_type:
+    if not is_generator(held.peek(1)):
         return DECLINED
     held.push(Ref(EMPTY))
     return pc + 1

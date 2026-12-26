@@ -248,6 +248,12 @@ replace_consumer(_PyInterpreterFrame *frame, int has_names, int given)
 }
 
 void
+guest_replace_consumer(long frame, long given)
+{
+    replace_consumer((_PyInterpreterFrame *)frame, 0, (int)given);
+}
+
+void
 guest_hand_over(long frame, long tstate)
 {
     handed_over++;

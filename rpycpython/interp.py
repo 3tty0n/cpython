@@ -70,6 +70,7 @@ def interpret(code, tstate, pc, held):
                 held.complete()
         else:
             held.complete()
+            generators.prepare(op, frame, oparg)
         if target == LEFT:
             return held.peek(1)
         if target < 0:

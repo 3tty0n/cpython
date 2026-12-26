@@ -54,8 +54,8 @@ typedef _Py_CODEUNIT *(*py_tail_call_funcptr)(PARAMS);
         int now = ((_Py_CODEUNIT *)next_instr)->op.code; \
         COUNT(_PyOpcode_Deopt[now] == name ? now : name); \
         begin((_PyInterpreterFrame *)frame); \
-        if (!HOST_GENERATORS && (name == CALL || name == CALL_KW)) { \
-            replace_consumer((_PyInterpreterFrame *)frame, name == CALL_KW, (int)oparg); \
+        if (!HOST_GENERATORS && name == CALL_KW) { \
+            replace_consumer((_PyInterpreterFrame *)frame, 1, (int)oparg); \
         } \
         if (!HOST_GENERATORS && name == RESUME) { \
             skip_instrumentation(_PyFrame_GetCode((_PyInterpreterFrame *)frame), (PyThreadState *)tstate); \
