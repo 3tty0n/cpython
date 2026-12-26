@@ -45,7 +45,8 @@ class CConfig(object):
 layout = rffi_platform.configure(CConfig)
 HANDLED = layout['ERRORS'] / 8 + layout['HANDLED']
 OUTER_ERRORS = layout['ERRORS'] / 8 + layout['OUTER_ERRORS']
-MOVED = [calls[field] for field in ['EXECUTABLE', 'FUNCTION', 'FRAME_GLOBALS', 'FRAME_BUILTINS', 'FRAME_LOCALS']]
+SCOPE = [calls[field] for field in ['FRAME_GLOBALS', 'FRAME_BUILTINS', 'FRAME_LOCALS']]
+REFERENCES = [calls['EXECUTABLE'], calls['FUNCTION']]
 
 
 def resume_frame(frame, tstate, previous):
@@ -265,6 +266,10 @@ def return_from_generator(held, code, tstate, pc, oparg):
     return LEFT
 
 
+def lasting(word):
+    return word if word == EMPTY else owned(word)
+
+
 @describes('RETURN_GENERATOR')
 @jit.unroll_safe
 def return_generator(held, code, tstate, pc, oparg):
@@ -276,8 +281,9 @@ def return_generator(held, code, tstate, pc, oparg):
     if generator == 0:
         return DECLINED
     held.complete()
-    moved = MOVED + [frames['SLOTS'] + i for i in range(held.depth)]
-    words = [load_frame(frame, i) for i in moved]
+    references = REFERENCES + [frames['SLOTS'] + i for i in range(held.depth)]
+    moved = SCOPE + references
+    words = [load_frame(frame, i) for i in SCOPE] + [lasting(load_frame(frame, i)) for i in references]
     pop_frame(frame, tstate)
     made = generator + layout['FRAME']
     for i in range(len(moved)):

@@ -112,6 +112,65 @@ class GeneratorsTest(unittest.TestCase):
             builtins.sum = original
         self.assertEqual(consume(COUNT), sum(range(COUNT)))
 
+    def test_a_generator_outlives_the_caller_that_gave_its_arguments(self):
+        def one(a):
+            yield a.value
+
+        def several(a, b=None, *rest, c):
+            yield a.value, b.value, rest[0].value, c.value
+
+        async def coroutine(a):
+            return a.value
+
+        class Item:
+            def __init__(self, value):
+                self.value = value
+
+            def values(self):
+                yield self.value
+
+        def give_one(n):
+            x = Item(n)
+            return one(x)
+
+        def give_several(n):
+            x, y, z, w = Item(n), Item(n + 1), Item(n + 2), Item(n + 3)
+            return several(x, y, z, c=w)
+
+        def give_self(n):
+            x = Item(n)
+            return x.values()
+
+        def give_coroutine(n):
+            x = Item(n)
+            return coroutine(x)
+
+        def give_function(n):
+            def inner(a):
+                yield a.value + n
+            x = Item(n)
+            return inner(x)
+
+        def finish(item):
+            try:
+                return item.send(None)
+            except StopIteration as end:
+                return end.value
+
+        def check(give, wanted):
+            for n in range(COUNT):
+                item = give(n)
+                others = [Item(None) for _ in range(5)]
+                if finish(item) != wanted(n):
+                    return n
+                item.close()
+            return len(others) - 5
+
+        for give, wanted in [(give_one, lambda n: n), (give_several, lambda n: (n, n + 1, n + 2, n + 3)), (give_self, lambda n: n),
+                             (give_coroutine, lambda n: n), (give_function, lambda n: 2 * n)]:
+            with self.subTest(give=give.__name__):
+                self.assertEqual(check(give, wanted), 0)
+
     def test_next_takes_no_coroutine(self):
         async def answer():
             return 1
