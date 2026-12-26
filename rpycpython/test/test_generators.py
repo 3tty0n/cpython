@@ -1,4 +1,5 @@
 import builtins
+import subprocess
 import sys
 import traceback
 import unittest
@@ -6,6 +7,22 @@ import unittest
 import rpycpython
 
 COUNT = 12000
+
+IMPORT_WHILE_CODE_DIES = '''
+import sys
+seen = []
+
+def let_code_die(frame, event, argument):
+    if frame.f_code.co_filename == 'consumers.py':
+        seen.append(event)
+        exec('def f(): pass', {})
+
+sys.settrace(let_code_die)
+import rpycpython
+sys.settrace(None)
+rpycpython.enable(True)
+print(len(seen) > 0, sum(x for x in range(5)))
+'''
 
 
 def make(source):
@@ -123,6 +140,10 @@ class GeneratorsTest(unittest.TestCase):
             self.assertEqual(consume(5, k % 7 == 3), (10, 4, 0))
         self.assertTrue(lines)
         self.assertNotIn('sum', lines)
+
+    def test_code_that_dies_while_the_library_is_loaded(self):
+        run = subprocess.run([sys.executable, '-c', IMPORT_WHILE_CODE_DIES], capture_output=True, text=True)
+        self.assertEqual((run.returncode, run.stdout), (0, 'True 10\n'), run.stderr)
 
     def test_a_replaced_builtin(self):
         def consume(n):
