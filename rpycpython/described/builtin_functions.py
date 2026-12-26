@@ -259,9 +259,8 @@ def store_in_dict(held, code, tstate, pc, oparg):
     assert isinstance(container, Ref)
     address = container.word & ~3
     size = load(address, layout['DICT'])
-    held.put(3, Ref(owned(held.boxed(3))))
     show_line(held, code.at(pc))
-    old = set_in_dict(address, text, content, held.boxed(1) & ~3, held.boxed(3) & ~3)
+    old = set_in_dict(address, text, content, held.boxed(1) & ~3, held.boxed(3))
     if old == UNKNOWN:
         return DECLINED
     if old == 0:

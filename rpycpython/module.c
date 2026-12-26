@@ -315,21 +315,23 @@ long
 guest_set_in_dict(long word, long text, long number, long key, long value)
 {
     PyDictObject *dict = (PyDictObject *)word;
+    PyObject *object = (PyObject *)(value & ~3);
+    int borrowed = value & 1;
     if (dict->_ma_watcher_tag & DICT_WATCHER_MASK || dict->ma_values != NULL) {
         return UNKNOWN;
     }
     long place = find_place(dict, (PyObject *)text, number);
     if (place > 0) {
         long old = *(long *)place;
-        *(long *)place = value;
+        *(PyObject **)place = borrowed ? Py_NewRef(object) : object;
         return old;
     }
-    if (place == 0 && PyDict_SetItem((PyObject *)dict, (PyObject *)key, (PyObject *)value) < 0) {
+    if (place == 0 && PyDict_SetItem((PyObject *)dict, (PyObject *)key, object) < 0) {
         PyErr_Clear();
         return UNKNOWN;
     }
-    if (place == 0) {
-        Py_DECREF((PyObject *)value);
+    if (place == 0 && !borrowed) {
+        Py_DECREF(object);
     }
     return place;
 }
