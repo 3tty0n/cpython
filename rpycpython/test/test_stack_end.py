@@ -19,21 +19,33 @@ def stack_words():
     return ctypes.c_long.from_address(limit), ctypes.c_byte.from_address(limit + ctypes.sizeof(ctypes.c_long))
 
 
-def work(n):
-    total = 0
-    for i in range(n):
-        if i % 3:
-            total += i & 7
-        else:
-            total -= 1
-    return total
-
-
-def down(depth, n):
+SOURCE = """
+def down(depth, plain):
     s = 0
     for j in range(3):
-        s += j
-    return (down(depth - 1, n) if depth else work(n)) + s
+        if (depth + j) % 7 == 3:
+            s += 5
+        elif depth & 1:
+            s -= j
+        else:
+            s += 1
+    if depth and not plain:
+        s += down(depth - 1, plain)
+    for j in range(4):
+        if depth % 5 == j:
+            s += depth
+        elif depth % 3 == j:
+            s -= 1
+    return s
+"""
+
+
+def fresh():
+    scope = {}
+    exec(SOURCE, scope)
+    for i in range(300):
+        scope['down'](i % 6, False)
+    return scope['down']
 
 
 @unittest.skipUnless(shutil.which('nm') and sys.platform == 'linux', 'finds the limit of the stack with nm')
@@ -44,18 +56,21 @@ class StackEndTest(unittest.TestCase):
             self.skipTest('the library has no symbols')
         limit, may_refuse = words
         self.assertEqual(may_refuse.value, 1)
-        for _ in range(300):
-            down(3, 5)
-        work(2000)
-        wanted = sum(i & 7 if i % 3 else -1 for i in range(5000)) + 3 * 201
+        scope = {}
+        exec(SOURCE, scope)
+        wanted = sum(scope['down'](depth, True) for depth in range(201))
         before = limit.value
         self.addCleanup(setattr, limit, 'value', before)
-        for room in range(4096, 100000, 512):
+        handed_over = rpycpython.stats()['handed_over']
+        for i, room in enumerate(range(256, 60000, 128)):
+            if i % 8 == 0:
+                down = fresh()
             limit.value = room
-            got = down(200, 5000)
+            got = down(200, False)
             limit.value = before
             self.assertEqual(got, wanted, room)
             self.assertEqual(may_refuse.value, 1, room)
+        self.assertGreater(rpycpython.stats()['handed_over'], handed_over + 10)
 
     def test_monitoring_starts_where_the_stack_is_refused(self):
         words = stack_words()
@@ -87,7 +102,7 @@ class StackEndTest(unittest.TestCase):
         wanted = sum(i & 7 if i % 3 else -1 for i in range(600)) + 201
         before = limit.value
         self.addCleanup(setattr, limit, 'value', before)
-        for room in range(4096, 60000, 512):
+        for room in range(256, 60000, 256):
             del seen[:]
             limit.value = room
             got = deep(200, 600)
