@@ -382,6 +382,18 @@ guest_is_kind(long kind, long wanted)
 }
 
 long
+guest_named_default(long word, long which)
+{
+    PyObject *defaults = PyFunction_GET_KW_DEFAULTS(word);
+    PyCodeObject *code = (PyCodeObject *)PyFunction_GET_CODE(word);
+    if (defaults == NULL || ((PyDictObject *)defaults)->ma_keys->dk_kind == DICT_KEYS_GENERAL) {
+        return 0;
+    }
+    PyObject *name = PyTuple_GET_ITEM(code->co_localsplusnames, code->co_argcount + which);
+    return (long)_PyDict_GetItem_KnownHash(defaults, name, PyObject_Hash(name));
+}
+
+long
 guest_constructor(long word)
 {
     PyTypeObject *type = (PyTypeObject *)word;

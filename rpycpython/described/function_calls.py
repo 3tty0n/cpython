@@ -20,6 +20,7 @@ describes = group('function_calls')
 constructed = functions('guest_constructed', [lltype.Signed] * 2, lltype.Void, raises=False)
 host_constructor = leaf('constructor', [lltype.Signed])
 allocate = allocation('allocate', [lltype.Signed])
+named_default = leaf('named_default', [lltype.Signed] * 2)
 hand_over = functions('guest_hand_over', [lltype.Signed] * 2, lltype.Void, raises=False)
 
 
@@ -120,21 +121,29 @@ def enter_frame(tstate, frame, recursion):
     store_thread_int(tstate, layout['RECURSION'], load_thread_int(tstate, layout['RECURSION']) + recursion)
 
 
-def defaults_for(function, code, given):
-    defaults = load(function, layout['DEFAULTS'])
+@jit.unroll_safe
+def defaults_for(function, code, given, tstate):
+    if code is None or given > code.arguments or not fits(code, tstate):
+        return None
     missing = code.arguments - given
-    if missing <= 0 or defaults == 0 or missing > size_of(defaults):
-        return 0
-    return items_of(defaults) + 8 * (size_of(defaults) - missing)
-
-
-def accepts(function, code, given, tstate):
-    return (code is not None and given <= code.arguments and fits(code, tstate) and
-            (given == code.arguments or defaults_for(function, code, given) != 0))
+    words = [0] * (missing + code.named)
+    if missing > 0:
+        defaults = load(function, layout['DEFAULTS'])
+        if defaults == 0 or missing > size_of(defaults):
+            return None
+        first = items_of(defaults) + 8 * (size_of(defaults) - missing)
+        for i in range(missing):
+            words[i] = load(first, i)
+    for i in range(code.named):
+        word = named_default(function, i)
+        if word == 0:
+            return None
+        words[missing + i] = word
+    return words
 
 
 @jit.unroll_safe
-def run(held, code, tstate, pc, oparg, function, called, given):
+def run(held, code, tstate, pc, oparg, function, called, given, defaults):
     from rpycpython.interp import interpret
     for i in range(1, given + 1):
         held.settle(i)
@@ -146,12 +155,11 @@ def run(held, code, tstate, pc, oparg, function, called, given):
     jit.forget_raw_from(frame)
     scope = function & ~3
     inner = activation(frame, called, load_fixed(scope, layout['GLOBALS']), load_fixed(scope, layout['BUILTINS']))
-    defaults = defaults_for(scope, called, given)
     for i in range(called.locals):
         if i < given:
             inner.set_local(i, arguments[i])
-        elif i < called.arguments:
-            inner.set_local(i, Ref(owned(load(defaults, i - given) | 1)))
+        elif i < given + len(defaults):
+            inner.set_local(i, Ref(owned(defaults[i - given] | 1)))
         else:
             inner.store(i, EMPTY)
     push_frame(tstate, called, held.frame, owned(function), inner)
@@ -182,14 +190,16 @@ def construct(held, code, tstate, pc, oparg, kind):
     kind = fixed(kind)
     tag = fixed(load_int(kind, objects['VERSION'])) if kind != 0 else 0
     init = constructors.find(kind, tag) if tag != 0 else 0
-    if init == 0 or not accepts(init, code_of(init), oparg + 1, tstate):
+    called = code_of(init)
+    defaults = defaults_for(init, called, oparg + 1, tstate)
+    if defaults is None:
         return DECLINED
     made = allocate(kind)
     if made == 0:
         return DECLINED
     retain(made)
     held.put(oparg + 1, Ref(made))
-    result = run(held, code, tstate, pc, oparg, init | 1, code_of(init), oparg + 1)
+    result = run(held, code, tstate, pc, oparg, init | 1, called, oparg + 1, defaults)
     if isinstance(result, Ref) and result.word | 1 == known.none:
         return push_result(held, code, pc, Ref(made))
     if result is not None:
@@ -215,13 +225,14 @@ def call(held, code, tstate, pc, oparg):
     word = load(callee, layout['METHOD_FUNCTION']) | 1 if bound else function.word
     called = code_of(word & ~3)
     given = oparg if alone and not bound else oparg + 1
-    if not accepts(word & ~3, called, given, tstate):
+    defaults = defaults_for(word & ~3, called, given, tstate)
+    if defaults is None:
         return DECLINED
     if bound:
         word = owned(word)
         held.put(oparg + 1, Ref(owned(load(callee, layout['METHOD_SELF']) | 1)))
         drop(function.word)
-    result = run(held, code, tstate, pc, oparg, word, called, given)
+    result = run(held, code, tstate, pc, oparg, word, called, given, defaults)
     if result is None:
         return RETURNED
     return push_result(held, code, pc, result)

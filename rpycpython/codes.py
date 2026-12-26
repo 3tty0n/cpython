@@ -44,7 +44,7 @@ def version_of(address):
 
 class Code(object):
     _immutable_fields_ = ['address', 'version', 'text', 'start', 'consts', 'names', 'locals', 'size', 'frame_size', 'plain', 'arguments',
-                          'constants']
+                          'named', 'constants']
 
     def __init__(self, address, text):
         self.address = address
@@ -59,8 +59,9 @@ class Code(object):
         self.frame_size = 8 * load_int(address, layout['FRAME'])
         flags = load_int(address, layout['FLAGS'])
         self.plain = flags & (layout['OPTIMIZED'] | layout['RESUMABLE']) == layout['OPTIMIZED']
-        exact = self.plain and flags & layout['PACKED'] == 0 and load_int(address, layout['KEYWORDS']) == 0
+        exact = self.plain and flags & layout['PACKED'] == 0
         self.arguments = load_int(address, layout['ARGUMENTS']) if exact else -1
+        self.named = load_int(address, layout['KEYWORDS'])
         self.constants = [None] * load(self.consts, layout['TUPLE_SIZE'])
         self.entries = None
 

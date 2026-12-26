@@ -55,6 +55,15 @@ class FunctionsTest(unittest.TestCase):
         f.__kwdefaults__ = {'k': 8}
         self.assertEqual(call(f, COUNT), sum(range(COUNT)) + 8 * COUNT)
 
+    def test_named_defaults(self):
+        f, call = make('def f(i, *, j=2, k=1): return i * j + k')['f'], caller()
+        self.assert_inlined(call, f, 2 * sum(range(COUNT)) + COUNT)
+        f.__kwdefaults__['k'] = 5
+        self.assert_inlined(call, f, 2 * sum(range(COUNT)) + 5 * COUNT)
+        del f.__kwdefaults__['j']
+        with self.assertRaisesRegex(TypeError, "keyword-only argument: 'j'"):
+            call(f, 1)
+
     def test_code_changes_inside_a_loop(self):
         scope = make('def f(i): return 1\ndef g(i): return 100\n'
                      'def run(n):\n    s = 0\n    for i in range(n):\n        if i == n - 10: f.__code__ = g.__code__\n        s += f(i)\n    return s')
