@@ -382,6 +382,15 @@ guest_is_kind(long kind, long wanted)
 }
 
 long
+guest_protocols(long word)
+{
+    PyTypeObject *type = (PyTypeObject *)word;
+    int has_truth = type->tp_as_number && type->tp_as_number->nb_bool || type->tp_as_mapping && type->tp_as_mapping->mp_length ||
+        type->tp_as_sequence && type->tp_as_sequence->sq_length;
+    return !has_truth | (type->tp_richcompare == PyBaseObject_Type.tp_richcompare) << 1;
+}
+
+long
 guest_constructor(long word)
 {
     PyTypeObject *type = (PyTypeObject *)word;
@@ -412,6 +421,12 @@ guest_new_tuple(long n, long a, long b, long c, long d)
 {
     long items[] = {a, b, c, d};
     return made(_PyTuple_FromStackRefStealOnSuccess((_PyStackRef *)items, n));
+}
+
+long
+guest_new_dict(void)
+{
+    return made(PyDict_New());
 }
 
 long

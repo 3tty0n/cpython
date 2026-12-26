@@ -1,9 +1,10 @@
 from rpython.rtyper.tool import rffi_platform
 
+from rpycpython.border import close, discard
 from rpycpython.groups import DECLINED, group, numbers
 from rpycpython.held import Ref
 from rpycpython.host import internals
-from rpycpython.numbers import Float, Int, drop, droppable, known, number
+from rpycpython.numbers import Float, Int, drop, known, number
 from rpycpython.raw import load, load_thread
 
 describes = group('control_flow')
@@ -43,16 +44,10 @@ def pop_jump_if_true(held, code, tstate, pc, oparg):
 
 
 def branch_on_none(held, code, pc, oparg, wanted):
-    value = held.peek(1)
-    if isinstance(value, Ref):
-        if not droppable(value.word):
-            return DECLINED
-        is_none = value.word | 1 == known.none
-        held.pop()
-        drop(value.word)
-    else:
-        is_none = False
-        held.pop()
+    value = held.pop()
+    is_none = isinstance(value, Ref) and value.word | 1 == known.none
+    if isinstance(value, Ref) and not is_none:
+        discard(held, code.at(pc), value.word)
     return branch(code, pc, oparg, is_none == wanted)
 
 
@@ -81,16 +76,22 @@ def jump_backward(held, code, tstate, pc, oparg):
 @describes('IS_OP')
 def is_op(held, code, tstate, pc, oparg):
     left, right = held.peek(2), held.peek(1)
-    if not isinstance(left, Ref) or not isinstance(right, Ref) or left.word == right.word and left.word & 1 == 0:
-        return DECLINED
-    if not droppable(left.word) or not droppable(right.word):
+    if not isinstance(left, Ref) or not isinstance(right, Ref):
         return DECLINED
     same = left.word | 1 == right.word | 1
     held.pop()
     held.pop()
     held.push(truth(same != (oparg != 0)))
-    drop(left.word)
-    drop(right.word)
+    close(held, code.at(pc), right)
+    close(held, code.at(pc), left)
+    return pc
+
+
+@describes('UNARY_NOT')
+def unary_not(held, code, tstate, pc, oparg):
+    value = held.pop()
+    assert isinstance(value, Ref)
+    held.push(truth(value.word == known.false))
     return pc
 
 

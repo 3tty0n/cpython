@@ -3,7 +3,7 @@ from rpython.rlib.objectmodel import specialize
 from rpython.rtyper.lltypesystem import lltype
 from rpython.rtyper.tool import rffi_platform
 
-from rpycpython.border import discard, discard_object, show_line, take
+from rpycpython.border import close, discard, discard_object, show_line, take
 from rpycpython.described.control_flow import truth
 from rpycpython.described.primitive_operations import EQUAL, NOT_EQUAL, SUBSCRIPT
 from rpycpython.groups import DECLINED, group
@@ -16,6 +16,7 @@ describes = group('data_structures')
 same_text = leaf('same_text', [lltype.Signed] * 2)
 MOST = 4
 new_tuple = allocation('new_tuple', [lltype.Signed] * (MOST + 1))
+new_dict = allocation('new_dict', [])
 new_list = allocation('new_list', [lltype.Signed] * (MOST + 1))
 
 
@@ -57,11 +58,6 @@ def place_of(held, container, index):
     if i < 0 or i >= size:
         return 0
     return items + 8 * i
-
-
-def close(held, instruction, value):
-    if isinstance(value, Ref):
-        discard(held, instruction, value.word)
 
 
 @describes('BINARY_OP')
@@ -157,3 +153,15 @@ def build_tuple(held, code, tstate, pc, oparg):
 @describes('BUILD_LIST')
 def build_list(held, code, tstate, pc, oparg):
     return display(held, new_list, code, pc, oparg)
+
+
+@describes('BUILD_MAP')
+def build_map(held, code, tstate, pc, oparg):
+    if oparg != 0:
+        return DECLINED
+    show_line(held, code.at(pc))
+    made = new_dict()
+    if made == 0:
+        return DECLINED
+    held.push(Ref(made))
+    return pc

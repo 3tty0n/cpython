@@ -106,6 +106,25 @@ def binary_op(held, code, tstate, pc, oparg):
     return pc + 5
 
 
+@describes('UNARY_NEGATIVE')
+def unary_negative(held, code, tstate, pc, oparg):
+    value = held.peek(1)
+    content = number(held, value)
+    if isinstance(content, Int):
+        result = on_ints(SUBTRACT, 0, content.value)
+    elif isinstance(content, Float):
+        result = Float(-content.value)
+    else:
+        return DECLINED
+    if result is None:
+        return DECLINED
+    held.pop()
+    held.push(result)
+    if isinstance(value, Ref):
+        drop(value.word)
+    return pc
+
+
 @describes('COMPARE_OP')
 def compare_op(held, code, tstate, pc, oparg):
     a, b = number(held, held.peek(2)), number(held, held.peek(1))

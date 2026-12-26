@@ -49,9 +49,9 @@ typedef _Py_CODEUNIT *(*py_tail_call_funcptr)(PARAMS);
 #define TARGET(name) \
     __attribute__((visibility("hidden"))) long body_##name(long frame, long tstate, long next_instr, long oparg) \
     { \
-        COUNT(name); \
-        begin((_PyInterpreterFrame *)frame); \
         int now = ((_Py_CODEUNIT *)next_instr)->op.code; \
+        COUNT(_PyOpcode_Deopt[now] == name ? now : name); \
+        begin((_PyInterpreterFrame *)frame); \
         return (long)(SPECIALISED_BODIES && _PyOpcode_Deopt[now] == name ? instruction_funcptr_handler_table[now] : _TAIL_CALL_##name)( \
             (_PyInterpreterFrame *)frame, _PyFrame_GetStackPointer((_PyInterpreterFrame *)frame), \
             (PyThreadState *)tstate, (_Py_CODEUNIT *)next_instr, (int)oparg); \

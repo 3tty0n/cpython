@@ -1,5 +1,6 @@
 from rpython.rtyper.lltypesystem import lltype
 
+from rpycpython.held import Ref
 from rpycpython.host import functions, layout
 from rpycpython.numbers import count, drop, droppable, owned
 from rpycpython.raw import store_frame
@@ -22,6 +23,11 @@ def discard(held, instruction, word):
     else:
         reach_host(held, instruction)
         dispose(word)
+
+
+def close(held, instruction, value):
+    if isinstance(value, Ref):
+        discard(held, instruction, value.word)
 
 
 def discard_object(held, instruction, address):

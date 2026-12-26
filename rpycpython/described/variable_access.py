@@ -1,8 +1,9 @@
 from rpython.rlib import jit
 
+from rpycpython.border import discard
 from rpycpython.groups import DECLINED, group
-from rpycpython.held import Ref
-from rpycpython.numbers import Int, constant, drop, droppable, read_number, retain
+from rpycpython.held import EMPTY, Ref
+from rpycpython.numbers import Int, constant, read_number, retain
 from rpycpython.options import options
 
 describes = group('variable_access')
@@ -55,6 +56,30 @@ def load_fast(held, code, tstate, pc, oparg):
     return pc
 
 
+@describes('LOAD_FAST_LOAD_FAST')
+def load_fast_twice(held, code, tstate, pc, oparg):
+    push_owned(held, oparg >> 4)
+    push_owned(held, oparg & 15)
+    return pc
+
+
+@describes('LOAD_FAST_CHECK')
+def load_fast_check(held, code, tstate, pc, oparg):
+    value = held.local(oparg)
+    if isinstance(value, Ref) and value.word == EMPTY:
+        return DECLINED
+    push_owned(held, oparg)
+    return pc
+
+
+@describes('LOAD_FAST_AND_CLEAR')
+def load_fast_and_clear(held, code, tstate, pc, oparg):
+    value = held.local(oparg)
+    held.push(Ref(value.word, value.content) if isinstance(value, Ref) else value)
+    held.set_local(oparg, Ref(EMPTY))
+    return pc
+
+
 @describes('LOAD_FAST_BORROW')
 def load_fast_borrow(held, code, tstate, pc, oparg):
     push_borrowed(held, oparg)
@@ -95,40 +120,29 @@ def push_null(held, code, tstate, pc, oparg):
 @describes('STORE_FAST')
 def store_fast(held, code, tstate, pc, oparg):
     old = held.local_word(oparg)
-    if not droppable(old):
-        return DECLINED
     held.set_local(oparg, held.pop())
-    drop(old)
+    discard(held, code.at(pc), old)
     return pc
 
 
 @describes('STORE_FAST_LOAD_FAST')
 def store_fast_load_fast(held, code, tstate, pc, oparg):
-    pc = store_fast(held, code, tstate, pc, oparg >> 4)
-    if pc != DECLINED:
-        push_owned(held, oparg & 15)
+    store_fast(held, code, tstate, pc, oparg >> 4)
+    push_owned(held, oparg & 15)
     return pc
 
 
 @describes('STORE_FAST_STORE_FAST')
 def store_fast_twice(held, code, tstate, pc, oparg):
-    if oparg >> 4 == oparg & 15:
-        return DECLINED
-    first, second = held.local_word(oparg >> 4), held.local_word(oparg & 15)
-    if not (droppable(first) and droppable(second)) or first == second and first & 1 == 0:
-        return DECLINED
     store_fast(held, code, tstate, pc, oparg >> 4)
     return store_fast(held, code, tstate, pc, oparg & 15)
 
 
 @describes('POP_TOP')
 def pop_top(held, code, tstate, pc, oparg):
-    value = held.peek(1)
-    if isinstance(value, Ref) and not droppable(value.word):
-        return DECLINED
-    held.pop()
+    value = held.pop()
     if isinstance(value, Ref):
-        drop(value.word)
+        discard(held, code.at(pc), value.word)
     return pc
 
 

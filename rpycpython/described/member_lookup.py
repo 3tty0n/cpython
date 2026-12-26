@@ -2,8 +2,10 @@ from rpython.rlib.hostlookups import LookupDomain
 from rpython.rtyper.lltypesystem import lltype
 from rpython.rtyper.tool import rffi_platform
 
-from rpycpython.border import discard, discard_object, take
+from rpycpython.border import close, discard, discard_object, take
 from rpycpython.codes import name_of
+from rpycpython.described.control_flow import truth
+from rpycpython.described.primitive_operations import EQUAL, NOT_EQUAL
 from rpycpython.groups import DECLINED, group
 from rpycpython.held import Ref
 from rpycpython.host import functions, internals
@@ -12,6 +14,8 @@ from rpycpython.raw import fixed, load, load_int, store
 
 describes = group('member_lookup')
 OTHER, FIELD, SLOT, METHOD, ATTRIBUTE = range(5)
+ALWAYS_TRUE, BY_IDENTITY = 1, 2
+host_protocols = leaf('protocols', [lltype.Signed])
 host_member = functions('guest_member', [lltype.Signed] * 2, lltype.Signed, raises=False)
 keys_version = leaf('keys_version', [lltype.Signed])
 order = leaf('order', [lltype.Signed] * 2, lltype.Void)
@@ -44,6 +48,48 @@ def ask_member(kind, tag, name, version):
 
 
 members = LookupDomain(retain_counted).table('member', ask_member, lambda kind, tag, name, version: (), [2])
+
+
+def ask_protocols(kind, tag):
+    return host_protocols(kind)
+
+
+protocols = LookupDomain(retain_counted).table('protocols', ask_protocols, lambda kind, tag: (), [])
+
+
+def follows(value, protocol):
+    if not isinstance(value, Ref):
+        return False
+    kind = fixed(load(value.word & ~3, objects['TYPE']))
+    tag = fixed(load_int(kind, objects['VERSION'])) if kind != 0 else 0
+    return tag != 0 and protocols.find(kind, tag) & protocol != 0
+
+
+@describes('TO_BOOL')
+def always_true(held, code, tstate, pc, oparg):
+    value = held.peek(1)
+    if not follows(value, ALWAYS_TRUE):
+        return DECLINED
+    held.pop()
+    held.push(truth(True))
+    close(held, code.at(pc), value)
+    return pc + 3
+
+
+@describes('COMPARE_OP')
+def compare_identity(held, code, tstate, pc, oparg):
+    right, left = held.peek(1), held.peek(2)
+    if oparg >> 5 != EQUAL and oparg >> 5 != NOT_EQUAL or not follows(left, BY_IDENTITY) or not follows(right, BY_IDENTITY):
+        return DECLINED
+    assert isinstance(left, Ref)
+    assert isinstance(right, Ref)
+    same = left.word & ~3 == right.word & ~3
+    held.pop()
+    held.pop()
+    held.push(truth(same == (oparg >> 5 == EQUAL)))
+    close(held, code.at(pc), right)
+    close(held, code.at(pc), left)
+    return pc + 1
 
 
 def member_of(address, name):

@@ -3,9 +3,9 @@ from rpython.rlib.hostlookups import LookupDomain
 from rpython.rtyper.lltypesystem import lltype
 from rpython.rtyper.tool import rffi_platform
 
-from rpycpython.border import discard_object, show_line, take
+from rpycpython.border import close, discard_object, show_line, take
 from rpycpython.described.control_flow import truth
-from rpycpython.described.data_structures import close, items_of, size_of
+from rpycpython.described.data_structures import items_of, size_of
 from rpycpython.described.data_structures import layout as sizes
 from rpycpython.described.primitive_operations import SUBSCRIPT
 from rpycpython.groups import DECLINED, group
@@ -171,6 +171,27 @@ def called(held, function, receiver, oparg):
 
 def kept(value):
     return Ref(owned(value.word)) if isinstance(value, Ref) and value.word & 1 != 0 else value
+
+
+@describes('TO_BOOL')
+def filled(held, code, tstate, pc, oparg):
+    value = held.peek(1)
+    size = length(value)
+    if size is None:
+        return DECLINED
+    held.pop()
+    held.push(truth(size.value != 0))
+    close(held, code.at(pc), value)
+    return pc + 3
+
+
+@describes('LIST_APPEND')
+def list_append(held, code, tstate, pc, oparg):
+    container = held.peek(oparg + 1)
+    if not isinstance(container, Ref) or not append(held, container):
+        return DECLINED
+    held.pop()
+    return pc
 
 
 @describes('CALL')

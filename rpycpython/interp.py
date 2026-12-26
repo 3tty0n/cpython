@@ -1,5 +1,6 @@
 from rpython.rlib import jit
 from rpython.rlib.unroll import unrolling_iterable
+from rpython.tool.ansi_print import AnsiLogger
 
 from rpycpython.check import check
 from rpycpython.described import (builtin_functions, control_flow, data_structures, function_calls, iteration_protocol, member_lookup,
@@ -12,6 +13,8 @@ from rpycpython.options import options
 unrolled_bodies = unrolling_iterable(bodies)
 unrolled_shortcuts = unrolling_iterable(shortcuts)
 CHECK = options.check
+missing = [name for name, number in opcodes if number != EXTENDED_ARG and number not in dict(shortcuts)]
+AnsiLogger('guest')('without a description: ' + ' '.join(missing))
 names = dict([(number, name) for name, number in opcodes])
 
 
