@@ -133,6 +133,46 @@ def all_calls(n):
     return out
 '''
 
+DEPTHS = '''
+class Node:
+    def __init__(self, depth): self.depth = depth
+    @property
+    def next(self): return self.depth - 1
+    def __getitem__(self, i): return i + self.depth
+    def __setitem__(self, i, v): self.depth = v
+def named(a, *, b=1, **more): return a + b + len(more)
+def down(node, limit):
+    if node.depth >= limit: return 0
+    node[0] = node.depth
+    below = Node(node.depth + 1)
+    return node.next + node[1] + named(1, b=2, c=3) + down(below, limit)
+def shifted(k, limit): return shifted(k - 1, limit) if k else down(Node(0), limit)
+def all_calls(n):
+    out = []
+    for k in range(120): out.append([shifted(k, limit) for limit in (3, 40, 90)])
+    return out
+'''
+
+KINDS = ['s += Box(i).v', 's += box.item', 's += box[i]', 'box[i] = i', 's += named(i)', 's += named(i, b=2)', 's += named(*(i,))',
+         's += len(rest(i, 2, c=3))', 's += box.m(i)', 's += len(str(i))']
+STOPPED = '''
+class Box:
+    def __init__(self, v=1): self.v = v
+    @property
+    def item(self): return self.v
+    def __getitem__(self, i): return i + self.v
+    def __setitem__(self, i, v): self.v = v
+    def m(self, i): return i + self.v
+def named(a, *, b=1): return a + b
+def rest(*a, **k): return a + tuple(k)
+box = Box()
+def loop(n):
+    s = 0
+    for i in range(n):
+        %s
+    return s, box.v
+'''
+
 
 class BindingTest(unittest.TestCase):
     def compare(self, text):
@@ -158,6 +198,22 @@ class BindingTest(unittest.TestCase):
 
     def test_changed_defaults(self):
         self.compare(CHANGES)
+
+    def test_calls_at_every_depth(self):
+        self.compare(DEPTHS)
+
+    def test_tracing_stops_at_every_place(self):
+        rpycpython.enable(True)
+        rpycpython.set_param('threshold=20,function_threshold=30,trace_eagerness=3')
+        for kind in KINDS:
+            found = set()
+            for limit in range(10, 400):
+                rpycpython.set_param('trace_limit=%d' % limit)
+                scope = {}
+                exec(STOPPED % kind, scope)
+                found.add(scope['loop'](120))
+            self.assertEqual(len(found), 1, kind)
+        rpycpython.set_param('trace_limit=default')
 
     def test_operators(self):
         self.compare(OPERATORS)

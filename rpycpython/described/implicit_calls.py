@@ -37,28 +37,33 @@ def read_property(held, code, tstate, pc, oparg):
     if oparg & 1 or not isinstance(owner, Ref):
         return DECLINED
     member = member_of(owner.word & ~3, name_of(code, oparg >> 1))
-    if member is None or member.kind != PROPERTY or not accepts(member.word, code_of(member.word), 1, tstate):
+    if member is None or member.kind != PROPERTY:
         return DECLINED
-    result = run(held, code, tstate, pc, owned(member.word | 1), code_of(member.word), take_arguments(held, 1, 1))
+    called = code_of(member.word)
+    if not accepts(member.word, called, 1, tstate):
+        return DECLINED
+    result = run(held, code, tstate, pc, owned(member.word | 1), called, take_arguments(held, 1, 1))
     return push_result(held, code, pc + 9, result)
 
 
 @describes('BINARY_OP')
 def get_item(held, code, tstate, pc, oparg):
     function = special_of(held.peek(2), GET_ITEM) if oparg == SUBSCRIPT else 0
-    if function == 0 or not accepts(function, code_of(function), 2, tstate):
+    called = code_of(function)
+    if not accepts(function, called, 2, tstate):
         return DECLINED
-    result = run(held, code, tstate, pc, owned(function | 1), code_of(function), take_arguments(held, 2, 2))
+    result = run(held, code, tstate, pc, owned(function | 1), called, take_arguments(held, 2, 2))
     return push_result(held, code, pc + 5, result)
 
 
 @describes('STORE_SUBSCR')
 def set_item(held, code, tstate, pc, oparg):
     function = special_of(held.peek(2), SET_ITEM)
-    if function == 0 or not accepts(function, code_of(function), 3, tstate):
+    called = code_of(function)
+    if not accepts(function, called, 3, tstate):
         return DECLINED
     arguments = take_arguments(held, 3, 3)
-    result = run(held, code, tstate, pc, owned(function | 1), code_of(function), [arguments[1], arguments[2], arguments[0]])
+    result = run(held, code, tstate, pc, owned(function | 1), called, [arguments[1], arguments[2], arguments[0]])
     if result is None:
         forget(held.frame)
         return returned_to(pc + 1)
