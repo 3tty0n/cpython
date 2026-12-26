@@ -105,7 +105,6 @@ guest_learn_consumers(const char *source)
         Py_FatalError("the consumers do not compile");
     }
     consumers = PyDict_GetItemString(scope, "consumers");
-    shims = PyDict_New();
 }
 
 static PyObject *
@@ -1082,7 +1081,8 @@ PyInit_rpycpython(void)
         return NULL;
     }
     owner = PyThreadState_Get();
-    if (PyCode_AddWatcher(code_dies) < 0) {
+    shims = PyDict_New();
+    if (shims == NULL || PyCode_AddWatcher(code_dies) < 0) {
         return NULL;
     }
     rpython_startup_code();
