@@ -5,6 +5,7 @@ from rpython.rtyper.tool import rffi_platform
 
 from rpycpython.border import close, discard, reach_host, show_line
 from rpycpython.codes import codes
+from rpycpython.described import argument_binding
 from rpycpython.described.function_calls import (activation_of, allow_levels, begins_chunk, call, enter_frame, interpret_from, is_seen,
                                                  may_enter, outlive, pop_frame, push_result, release, words_of)
 from rpycpython.described.function_calls import layout as calls
@@ -117,7 +118,7 @@ def step(held, code, tstate, pc, oparg, receiver, sends):
         sent = outlive(held.pop())
     result = advance(held, code, tstate, pc, frame, called, (start - called.start) >> 1, sent)
     target = pc + 1 + oparg if has_ended(frame) else pc + 1
-    return returned_to(target) if result is None else push_result(held, code, target, result)
+    return push_result(held, code, target, result)
 
 
 @describes('FOR_ITER')
@@ -214,6 +215,8 @@ def call_consumer(held, code, tstate, pc, oparg):
     drop(function.word)
     allow_levels(tstate, 1)
     target = call(held, code, tstate, pc, oparg)
+    if target == DECLINED:
+        target = argument_binding.call(held, code, tstate, pc, oparg)
     allow_levels(tstate, -1)
     return target
 

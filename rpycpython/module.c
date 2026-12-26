@@ -1,6 +1,7 @@
 #include "bodies.h"
 #include "pycore_debug_offsets.h"
 #include "marshal.h"
+#include "pycore_descrobject.h"
 
 #ifdef Py_DEBUG
 #define ABIFLAGS "d"
@@ -501,7 +502,7 @@ entry_at(PyDictKeysObject *keys, size_t i)
            size < 32 ? ((int32_t *)keys->dk_indices)[i] : ((int64_t *)keys->dk_indices)[i];
 }
 
-enum {UNKNOWN = -1, DIFFERENT, SAME, PERTURB_SHIFT = 5, LINEAR_PROBES = 9};
+enum {UNUSUAL = -2, UNKNOWN, DIFFERENT, SAME, PERTURB_SHIFT = 5, LINEAR_PROBES = 9};
 
 static int
 compare_keys(PyObject *key, PyObject *wanted, long number)
@@ -592,6 +593,41 @@ guest_add_to_dict(long dict, long key, long value)
         Py_DECREF(object);
     }
     return 0;
+}
+
+long
+guest_parameter(long word, long name)
+{
+    PyCodeObject *code = (PyCodeObject *)word;
+    for (int i = 0; i < code->co_argcount + code->co_kwonlyargcount; i++) {
+        PyObject *parameter = PyTuple_GET_ITEM(code->co_localsplusnames, i);
+        if (parameter == (PyObject *)name) {
+            return i < code->co_posonlyargcount ? UNUSUAL : i;
+        }
+        if (_PyUnicode_Equal(parameter, (PyObject *)name)) {
+            return UNUSUAL;
+        }
+    }
+    return UNKNOWN;
+}
+
+long
+guest_special(long word, long which)
+{
+    PyTypeObject *type = (PyTypeObject *)word;
+    PyObject *found = _PyType_Lookup(type, which ? &_Py_ID(__setitem__) : &_Py_ID(__getitem__));
+    return found != NULL && PyFunction_Check(found) ? (long)found : 0;
+}
+
+void
+guest_forget(long frame_word)
+{
+    _PyInterpreterFrame *frame = (_PyInterpreterFrame *)frame_word;
+    begin(frame);
+    if (!PyErr_Occurred()) {
+        _PyStackRef result = *--frame->stackpointer;
+        PyStackRef_CLOSE(result);
+    }
 }
 
 long
@@ -696,18 +732,6 @@ guest_function_attribute(long which)
 }
 
 long
-guest_named_default(long word, long which)
-{
-    PyObject *defaults = PyFunction_GET_KW_DEFAULTS(word);
-    PyCodeObject *code = (PyCodeObject *)PyFunction_GET_CODE(word);
-    if (defaults == NULL || ((PyDictObject *)defaults)->ma_keys->dk_kind == DICT_KEYS_GENERAL) {
-        return 0;
-    }
-    PyObject *name = PyTuple_GET_ITEM(code->co_localsplusnames, code->co_argcount + which);
-    return (long)_PyDict_GetItem_KnownHash(defaults, name, PyObject_Hash(name));
-}
-
-long
 guest_new_generator(long function)
 {
     return _PyThreadState_GET()->coroutine_origin_tracking_depth ? 0 : made(_Py_MakeCoro((PyFunctionObject *)function));
@@ -726,6 +750,19 @@ guest_new_tuple(long n, long a, long b, long c, long d)
 {
     long items[] = {a, b, c, d};
     return made(_PyTuple_FromStackRefStealOnSuccess((_PyStackRef *)items, n));
+}
+
+long
+guest_new_keywords(long n, long name0, long word0, long name1, long word1, long name2, long word2, long name3, long word3)
+{
+    long pairs[] = {name0, word0, name1, word1, name2, word2, name3, word3};
+    PyObject *dict = PyDict_New();
+    for (long i = 0; dict != NULL && i < n; i++) {
+        if (PyDict_SetItem(dict, (PyObject *)pairs[2 * i], (PyObject *)(pairs[2 * i + 1] & ~3)) < 0) {
+            Py_CLEAR(dict);
+        }
+    }
+    return made(dict);
 }
 
 long
@@ -773,7 +810,7 @@ guest_dispose(long word)
     Py_DECREF((PyObject *)word);
 }
 
-enum {OTHER, FIELD, SLOT, METHOD, ATTRIBUTE};
+enum {OTHER, FIELD, SLOT, METHOD, ATTRIBUTE, PROPERTY};
 typedef struct Member {
     long kind, offset, values, word, keys, settable;
 } Member;
@@ -792,6 +829,13 @@ member_of(PyTypeObject *type, PyObject *name)
         if (slot != NULL && PyType_IsSubtype(type, PyDescr_TYPE(found)) && slot->type == Py_T_OBJECT_EX && slot->flags == 0 && slot->offset % 8 == 0) {
             member.kind = SLOT;
             member.offset = slot->offset / 8;
+        }
+        if (Py_IS_TYPE(found, &PyProperty_Type)) {
+            PyObject *getter = ((_PyPropertyObject *)found)->prop_get;
+            if (getter != NULL && PyFunction_Check(getter)) {
+                member.kind = PROPERTY;
+                member.word = (long)getter;
+            }
         }
         return member;
     }

@@ -22,7 +22,6 @@ host_constructor = leaf('constructor', [lltype.Signed])
 allocate = allocation('allocate', [lltype.Signed])
 new_function = allocation('new_function', [lltype.Signed] * 2)
 host_attribute = leaf('function_attribute', [lltype.Signed])
-named_default = leaf('named_default', [lltype.Signed] * 2)
 hand_over = functions('guest_hand_over', [lltype.Signed] * 2, lltype.Void, raises=False)
 
 
@@ -130,25 +129,17 @@ def enter_frame(tstate, frame, recursion):
     allow_levels(tstate, recursion)
 
 
-@jit.unroll_safe
-def defaults_for(function, code, given, tstate):
-    if code is None or given > code.arguments or not fits(code, tstate):
-        return None
+def defaults_for(function, code, given):
+    defaults = load(function, layout['DEFAULTS'])
     missing = code.arguments - given
-    words = [0] * (missing + code.named)
-    if missing > 0:
-        defaults = load(function, layout['DEFAULTS'])
-        if defaults == 0 or missing > size_of(defaults):
-            return None
-        first = items_of(defaults) + 8 * (size_of(defaults) - missing)
-        for i in range(missing):
-            words[i] = load(first, i)
-    for i in range(code.named):
-        word = named_default(function, i)
-        if word == 0:
-            return None
-        words[missing + i] = word
-    return words
+    if missing <= 0 or defaults == 0 or missing > size_of(defaults):
+        return 0
+    return items_of(defaults) + 8 * (size_of(defaults) - missing)
+
+
+def accepts(function, code, given, tstate):
+    return (code is not None and given <= code.arguments and fits(code, tstate) and
+            (given == code.arguments or defaults_for(function, code, given) != 0))
 
 
 def interpret_from(code, tstate, pc, held):
@@ -162,34 +153,43 @@ def interpret_from(code, tstate, pc, held):
 
 
 @jit.unroll_safe
-def run(held, code, tstate, pc, oparg, function, called, given, defaults):
+def take_arguments(held, given, taken):
     for i in range(1, given + 1):
         held.settle(i)
     arguments = [held.peek(given - i) for i in range(given)]
-    for _ in range(oparg + 2):
+    for _ in range(taken):
         held.pop()
+    return arguments
+
+
+@jit.unroll_safe
+def run(held, code, tstate, pc, function, called, arguments):
+    given = len(arguments)
     reach_host(held, code, pc)
     frame = load_thread(tstate, layout['TOP'])
     jit.forget_raw_from(frame)
     scope = function & ~3
     inner = activation(frame, called, load_fixed(scope, layout['GLOBALS']), load_fixed(scope, layout['BUILTINS']))
+    defaults = defaults_for(scope, called, given)
     for i in range(called.locals):
         if i < given:
             inner.set_local(i, arguments[i])
-        elif i < given + len(defaults):
-            inner.set_local(i, Ref(owned(defaults[i - given] | 1)))
+        elif i < called.arguments:
+            inner.set_local(i, Ref(owned(load(defaults, i - given) | 1)))
         else:
             inner.store(i, EMPTY)
     push_frame(tstate, called, held.frame, owned(function), inner)
     return interpret_from(called, tstate, 0, inner)
 
 
-def push_result(held, code, target, result):
+def push_result(held, code, after, result):
+    if result is None:
+        return returned_to(after)
     held.push(result)
     if is_monitored(code):
         held.complete()
-        return returned_to(target)
-    return target
+        return returned_to(after)
+    return after
 
 
 def ask_constructor(kind, tag):
@@ -199,27 +199,35 @@ def ask_constructor(kind, tag):
 constructors = LookupDomain(retain_counted).table('constructor', ask_constructor, lambda kind, tag: (), [])
 
 
-def construct(held, code, tstate, pc, oparg, kind):
+def constructor_of(kind):
     kind = fixed(kind)
     tag = fixed(load_int(kind, objects['VERSION'])) if kind != 0 else 0
-    init = constructors.find(kind, tag) if tag != 0 else 0
+    return constructors.find(kind, tag) if tag != 0 else 0
+
+
+def construct(held, code, tstate, pc, oparg, kind):
+    kind = fixed(kind)
+    init = constructor_of(kind)
     called = code_of(init)
-    defaults = defaults_for(init, called, oparg + 1, tstate)
-    if defaults is None:
+    if not accepts(init, called, oparg + 1, tstate):
         return DECLINED
     made = allocate(kind)
     if made == 0:
         return DECLINED
     retain(made)
     held.put(oparg + 1, Ref(made))
-    result = run(held, code, tstate, pc, oparg, init | 1, called, oparg + 1, defaults)
+    result = run(held, code, tstate, pc, init | 1, called, take_arguments(held, oparg + 1, oparg + 2))
+    return push_constructed(held, code, pc + 3, result, made)
+
+
+def push_constructed(held, code, after, result, made):
     if isinstance(result, Ref) and result.word | 1 == known.none:
-        return push_result(held, code, pc + 3, Ref(made))
+        return push_result(held, code, after, Ref(made))
     if result is not None:
         held.push(result)
         held.complete()
     constructed(held.frame, made)
-    return returned_to(pc + 3)
+    return returned_to(after)
 
 
 @describes('CALL')
@@ -238,17 +246,13 @@ def call(held, code, tstate, pc, oparg):
     word = load(callee, layout['METHOD_FUNCTION']) | 1 if bound else function.word
     called = code_of(word & ~3)
     given = oparg if alone and not bound else oparg + 1
-    defaults = defaults_for(word & ~3, called, given, tstate)
-    if defaults is None:
+    if not accepts(word & ~3, called, given, tstate):
         return DECLINED
     if bound:
         word = owned(word)
         held.put(oparg + 1, Ref(owned(load(callee, layout['METHOD_SELF']) | 1)))
         drop(function.word)
-    result = run(held, code, tstate, pc, oparg, word, called, given, defaults)
-    if result is None:
-        return returned_to(pc + 3)
-    return push_result(held, code, pc + 3, result)
+    return push_result(held, code, pc + 3, run(held, code, tstate, pc, word, called, take_arguments(held, given, oparg + 2)))
 
 
 @describes('MAKE_FUNCTION')

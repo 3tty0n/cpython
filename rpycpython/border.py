@@ -30,9 +30,13 @@ def close(held, code, pc, value):
         discard(held, code, pc, value.word)
 
 
+def reference_to(address):
+    return address if count(address) >= 0 else address | 1
+
+
 def discard_object(held, code, pc, address):
     if address != 0:
-        discard(held, code, pc, address if count(address) >= 0 else address | 1)
+        discard(held, code, pc, reference_to(address))
 
 
 def take(held, n):

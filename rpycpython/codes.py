@@ -17,12 +17,14 @@ class CConfig(object):
     FLAGS = rffi_platform.ConstantInteger('offsetof(PyCodeObject, co_flags) / 4')
     ARGUMENTS = rffi_platform.ConstantInteger('offsetof(PyCodeObject, co_argcount) / 4')
     KEYWORDS = rffi_platform.ConstantInteger('offsetof(PyCodeObject, co_kwonlyargcount) / 4')
+    VARIABLES = rffi_platform.ConstantInteger('offsetof(PyCodeObject, co_localsplusnames) / 8')
     LOCALS = rffi_platform.ConstantInteger('offsetof(PyCodeObject, co_nlocalsplus) / 4')
     STACK = rffi_platform.ConstantInteger('offsetof(PyCodeObject, co_stacksize) / 4')
     FRAME = rffi_platform.ConstantInteger('offsetof(PyCodeObject, co_framesize) / 4')
     OPTIMIZED = rffi_platform.ConstantInteger('CO_OPTIMIZED')
     RESUMABLE = rffi_platform.ConstantInteger('CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR')
-    PACKED = rffi_platform.ConstantInteger('CO_VARARGS | CO_VARKEYWORDS')
+    VARARGS = rffi_platform.ConstantInteger('CO_VARARGS')
+    VARKEYWORDS = rffi_platform.ConstantInteger('CO_VARKEYWORDS')
     UNSEEN = rffi_platform.ConstantInteger('CO_NO_MONITORING_EVENTS')
     VERSION = rffi_platform.ConstantInteger('offsetof(PyCodeObject, co_version) / 4')
     TUPLE_SIZE = rffi_platform.ConstantInteger('offsetof(PyVarObject, ob_size) / 8')
@@ -47,7 +49,8 @@ def version_of(address):
 
 class Code(object):
     _immutable_fields_ = ['address', 'version', 'text', 'start', 'consts', 'names', 'locals', 'size', 'frame_size', 'plain', 'resumable',
-                          'unseen', 'arguments', 'named', 'constants']
+                          'inlinable', 'unseen', 'arguments', 'constants', 'variables', 'positional', 'keyword_only', 'varargs',
+                          'varkeywords']
 
     def __init__(self, address, text):
         self.address = address
@@ -63,10 +66,15 @@ class Code(object):
         flags = load_int(address, layout['FLAGS'])
         self.plain = flags & (layout['OPTIMIZED'] | layout['RESUMABLE']) == layout['OPTIMIZED']
         self.resumable = flags & layout['RESUMABLE'] != 0
+        self.inlinable = self.plain or RESUMES and self.resumable
         self.unseen = flags & layout['UNSEEN'] != 0
-        exact = (self.plain or RESUMES and self.resumable) and flags & layout['PACKED'] == 0
-        self.arguments = load_int(address, layout['ARGUMENTS']) if exact else -1
-        self.named = load_int(address, layout['KEYWORDS'])
+        self.variables = load(address, layout['VARIABLES'])
+        self.positional = load_int(address, layout['ARGUMENTS'])
+        self.keyword_only = load_int(address, layout['KEYWORDS'])
+        self.varargs = flags & layout['VARARGS'] != 0
+        self.varkeywords = flags & layout['VARKEYWORDS'] != 0
+        exact = self.inlinable and not self.varargs and not self.varkeywords and self.keyword_only == 0
+        self.arguments = self.positional if exact else -1
         self.constants = [None] * load(self.consts, layout['TUPLE_SIZE'])
         self.entries = None
 

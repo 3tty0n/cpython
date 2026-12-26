@@ -13,7 +13,7 @@ from rpycpython.numbers import layout as objects, leaf, owned, retain_counted
 from rpycpython.raw import fixed, load, load_int, store
 
 describes = group('member_lookup')
-OTHER, FIELD, SLOT, METHOD, ATTRIBUTE = range(5)
+OTHER, FIELD, SLOT, METHOD, ATTRIBUTE, PROPERTY = range(6)
 ALWAYS_TRUE, BY_IDENTITY = 1, 2
 host_protocols = leaf('protocols', [lltype.Signed])
 host_member = functions('guest_member', [lltype.Signed] * 2, lltype.Signed, raises=False)
@@ -116,7 +116,7 @@ def load_attr(held, code, tstate, pc, oparg):
         return DECLINED
     address = owner.word & ~3
     member = member_of(address, name_of(code, oparg >> 1))
-    if member is None:
+    if member is None or member.kind == PROPERTY:
         return DECLINED
     if member.kind == METHOD:
         if oparg & 1 == 0:

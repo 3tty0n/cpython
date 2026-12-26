@@ -10,6 +10,7 @@ from rpython.translator.platform import platform
 from rpython.translator.tool.cbuild import ExternalCompilationInfo
 
 from rpycpython.options import described, options
+from rpycpython.raw import FRAME, STATE, THREAD
 
 here = py.path.local(__file__).dirpath()
 source = here.dirpath()
@@ -46,7 +47,8 @@ functions = HostFunctions(headers.merge(ExternalCompilationInfo(
                    '-DHOST_GENERATORS=%d' % ('generators' not in described),
                    '-DMOVED_ARGUMENTS=%d' % options.moved_arguments] + (
         ['-DCOUNT_INSTRUCTIONS', '-fsanitize=thread', '--param=tsan-instrument-func-entry-exit=0'] if options.count else []),
-    link_extra=['-Wl,--unresolved-symbols=ignore-all'])), ('long', lltype.Signed))
+    link_extra=['-Wl,--unresolved-symbols=ignore-all'])), ('long', lltype.Signed),
+    memory=(FRAME, STATE) + THREAD if options.known_callbacks else None)
 stubs = HostStubs(functions, 'guest_')
 
 bodies = [(number, functions('body_' + name, [lltype.Signed] * 4, lltype.Signed, raises=False))
