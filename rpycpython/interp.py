@@ -87,4 +87,5 @@ def interpret(code, tstate, pc, held):
         if pc <= start and op != LEAVES_BETWEEN_TURNS:
             if jit.we_are_jitted():
                 held.forget_words(code.locals)
+            held.touched = True
             driver.can_enter_jit(pc=pc, code=code, tstate=tstate, held=held)
