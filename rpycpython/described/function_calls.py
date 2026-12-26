@@ -182,14 +182,15 @@ def construct(held, code, tstate, pc, oparg, kind):
     kind = fixed(kind)
     tag = fixed(load_int(kind, objects['VERSION'])) if kind != 0 else 0
     init = constructors.find(kind, tag) if tag != 0 else 0
-    if init == 0 or not accepts(init, code_of(init), oparg + 1, tstate):
+    called = code_of(init)
+    if not accepts(init, called, oparg + 1, tstate):
         return DECLINED
     made = allocate(kind)
     if made == 0:
         return DECLINED
     retain(made)
     held.put(oparg + 1, Ref(made))
-    result = run(held, code, tstate, pc, oparg, init | 1, code_of(init), oparg + 1)
+    result = run(held, code, tstate, pc, oparg, init | 1, called, oparg + 1)
     if isinstance(result, Ref) and result.word | 1 == known.none:
         return push_result(held, code, pc, Ref(made))
     if result is not None:
