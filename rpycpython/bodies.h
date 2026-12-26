@@ -27,8 +27,7 @@
 
 #define _Py_TAIL_CALL_INTERP 1
 #define ENABLE_SPECIALIZATION SPECIALISED_BODIES
-#define IS_PEP523_HOOKED(tstate) (!MOVED_ARGUMENTS || opcode == SEND || opcode == SEND_GEN || opcode == FOR_ITER || \
-                                  opcode == FOR_ITER_GEN || opcode == CALL_ALLOC_AND_ENTER_INIT)
+#define IS_PEP523_HOOKED(tstate) (!MOVED_ARGUMENTS || opcode == SEND || opcode == SEND_GEN || opcode == FOR_ITER || opcode == FOR_ITER_GEN)
 #define IS_JIT_TRACING() 0
 #define STOP_TRACING() ((void)0)
 
@@ -114,7 +113,7 @@ hand_over(_PyInterpreterFrame *frame, PyThreadState *tstate)
     _PyInterpreterFrame *caller = frame->previous;
     _Py_LeaveRecursiveCallPy(tstate);
     tstate->current_frame = caller->owner == FRAME_OWNED_BY_INTERPRETER ? caller->previous : caller;
-    PyObject *result = _PyEval_EvalFrameDefault(tstate, frame, 0);
+    PyObject *result = _PyEval_EvalFrameDefault(tstate, frame, _PyErr_Occurred(tstate) != NULL);
     tstate->current_frame = caller;
     if (result != NULL) {
         *caller->stackpointer++ = PyStackRef_FromPyObjectSteal(result);
@@ -128,7 +127,8 @@ next_instruction(_PyInterpreterFrame *frame, _PyStackRef *stack_pointer, PyThrea
 {
     _PyFrame_SetStackPointer(frame, stack_pointer);
     if (frame != running->frame) {
-        if (frame->previous != running->frame) {
+        _PyInterpreterFrame *caller = frame->previous;
+        if (caller == NULL || (caller != running->frame && caller->previous != running->frame)) {
             return NULL;
         }
         tstate->py_recursion_remaining++;

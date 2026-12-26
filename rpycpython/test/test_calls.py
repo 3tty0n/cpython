@@ -19,6 +19,20 @@ def released(x, *rest, key=None, **more):
     return found() is None
 
 
+class Keeper:
+    def __init__(self, x):
+        found = weakref.ref(x)
+        x = None
+        self.dead = found() is None
+
+
+class NoInit:
+    def __init__(self, result):
+        if result is None:
+            raise ValueError
+        return result
+
+
 class Holder:
     def __init__(self, fail=False):
         self.fail = fail
@@ -63,11 +77,13 @@ class CallTest(unittest.TestCase):
             self.assertTrue(all([released(Thing()) for _ in range(n)]))
             self.assertTrue(all([released(Thing(), key=1) for _ in range(n)]))
             self.assertTrue(all([released(Thing(), 1, 2, other=3) for _ in range(n)]))
+        self.assertGreaterEqual([Keeper(Thing()).dead for _ in range(HOT)].count(True), HOT - 2)
 
     def test_errors_pass_through_every_kind_of_call(self):
         bad = Holder(fail=True)
-        calls = [lambda: bad.item, lambda: bad[3], lambda: released(), lambda: released(*[], **{}), lambda: step(1, first=2)]
-        kinds = [KeyError, IndexError, TypeError, TypeError, TypeError]
+        calls = [lambda: bad.item, lambda: bad[3], lambda: released(), lambda: released(*[], **{}), lambda: step(1, first=2), lambda: NoInit(None),
+                 lambda: NoInit(1)]
+        kinds = [KeyError, IndexError, TypeError, TypeError, TypeError, ValueError, TypeError]
         for i in range(HOT):
             for call, kind in zip(calls, kinds):
                 with self.assertRaises(kind):

@@ -169,6 +169,12 @@ run_callee(_PyInterpreterFrame *callee, PyThreadState *tstate)
     else {
         run(code, tstate, callee);
     }
+    if (caller != running->frame) {
+        _PyInterpreterFrame *constructor = caller;
+        caller = constructor->previous;
+        constructor->instr_ptr += constructor->return_offset;
+        hand_over(constructor, tstate);
+    }
     _PyStackRef *stack_pointer = _PyFrame_GetStackPointer(caller);
     if (_PyErr_Occurred(tstate)) {
         return failed(caller, stack_pointer, caller->instr_ptr, FAILED_error);
