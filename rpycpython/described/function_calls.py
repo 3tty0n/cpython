@@ -8,7 +8,7 @@ from rpython.rtyper.tool import rffi_platform
 from rpycpython.border import dispose, reach_host
 from rpycpython.codes import codes
 from rpycpython.described.data_structures import items_of, size_of
-from rpycpython.groups import DECLINED, LEFT, RETURNED, group
+from rpycpython.groups import DECLINED, LEFT, group, returned_to
 from rpycpython.held import EMPTY, Held, Ref
 from rpycpython.host import functions, internals
 from rpycpython.host import layout as frames
@@ -134,13 +134,19 @@ def accepts(function, code, given, tstate):
 
 
 @jit.unroll_safe
-def run(held, code, tstate, pc, oparg, function, called, given):
-    from rpycpython.interp import interpret
+def take_arguments(held, given, taken):
     for i in range(1, given + 1):
         held.settle(i)
     arguments = [held.peek(given - i) for i in range(given)]
-    for _ in range(oparg + 2):
+    for _ in range(taken):
         held.pop()
+    return arguments
+
+
+@jit.unroll_safe
+def run(held, code, tstate, pc, function, called, arguments):
+    from rpycpython.interp import interpret
+    given = len(arguments)
     reach_host(held, code.at(pc))
     frame = load_thread(tstate, layout['TOP'])
     jit.forget_raw_from(frame)
@@ -163,12 +169,14 @@ def run(held, code, tstate, pc, oparg, function, called, given):
         return None
 
 
-def push_result(held, code, pc, result):
+def push_result(held, code, after, result):
+    if result is None:
+        return returned_to(after)
     held.push(result)
     if is_monitored(code):
         held.complete()
-        return RETURNED
-    return pc + 3
+        return returned_to(after)
+    return after
 
 
 def ask_constructor(kind, tag):
@@ -178,10 +186,15 @@ def ask_constructor(kind, tag):
 constructors = LookupDomain(retain_counted).table('constructor', ask_constructor, lambda kind, tag: (), [])
 
 
-def construct(held, code, tstate, pc, oparg, kind):
+def constructor_of(kind):
     kind = fixed(kind)
     tag = fixed(load_int(kind, objects['VERSION'])) if kind != 0 else 0
-    init = constructors.find(kind, tag) if tag != 0 else 0
+    return constructors.find(kind, tag) if tag != 0 else 0
+
+
+def construct(held, code, tstate, pc, oparg, kind):
+    kind = fixed(kind)
+    init = constructor_of(kind)
     called = code_of(init)
     if not accepts(init, called, oparg + 1, tstate):
         return DECLINED
@@ -190,14 +203,18 @@ def construct(held, code, tstate, pc, oparg, kind):
         return DECLINED
     retain(made)
     held.put(oparg + 1, Ref(made))
-    result = run(held, code, tstate, pc, oparg, init | 1, called, oparg + 1)
+    result = run(held, code, tstate, pc, init | 1, called, take_arguments(held, oparg + 1, oparg + 2))
+    return push_constructed(held, code, pc + 3, result, made)
+
+
+def push_constructed(held, code, after, result, made):
     if isinstance(result, Ref) and result.word | 1 == known.none:
-        return push_result(held, code, pc, Ref(made))
+        return push_result(held, code, after, Ref(made))
     if result is not None:
         held.push(result)
         held.complete()
     constructed(held.frame, made)
-    return RETURNED
+    return returned_to(after)
 
 
 @describes('CALL')
@@ -222,10 +239,7 @@ def call(held, code, tstate, pc, oparg):
         word = owned(word)
         held.put(oparg + 1, Ref(owned(load(callee, layout['METHOD_SELF']) | 1)))
         drop(function.word)
-    result = run(held, code, tstate, pc, oparg, word, called, given)
-    if result is None:
-        return RETURNED
-    return push_result(held, code, pc, result)
+    return push_result(held, code, pc + 3, run(held, code, tstate, pc, word, called, take_arguments(held, given, oparg + 2)))
 
 
 @describes('RESUME')
