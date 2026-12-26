@@ -88,7 +88,7 @@ def waiting_code(frame, tstate):
 
 
 def advance(held, code, tstate, pc, frame, called, start, sent):
-    reach_host(held, code.at(pc))
+    reach_host(held, code, pc)
     inner = activation_of(frame, called)
     inner.sync()
     inner.push(sent)
@@ -159,12 +159,12 @@ def call_next(held, code, tstate, pc, oparg):
             held.complete()
             stop(word)
             return returned_to(pc + 3)
-        close(held, code.at(pc), result)
+        close(held, code, pc, result)
         result = outlive(held.peek(1))
     arguments = [held.pop() for _ in range(oparg)]
     held.push(result)
     for i in range(ended, oparg):
-        close(held, code.at(pc), arguments[i])
+        close(held, code, pc, arguments[i])
     return pc + 3
 
 
@@ -227,7 +227,7 @@ def end_send(held, code, tstate, pc, oparg):
     held.put(3, value)
     held.pop()
     held.pop()
-    discard(held, code.at(pc), receiver.word)
+    discard(held, code, pc, receiver.word)
     return pc
 
 
@@ -236,7 +236,7 @@ def yield_value(held, code, tstate, pc, oparg):
     frame = held.frame
     held.settle(1)
     value = outlive(held.pop())
-    reach_host(held, code.at(pc + 1))
+    reach_host(held, code, pc + 1)
     leave_frame(frame, tstate, layout['SUSPENDED'] + oparg)
     top = frame + 8 * (frames['SLOTS'] + held.depth)
     held.push(value)

@@ -65,7 +65,7 @@ layout = rffi_platform.configure(CConfig)
 
 @always_inline
 def activation(frame, code, globals, builtins):
-    return Held(frame, code.size, code.locals, globals, builtins, code.unseen)
+    return Held(frame, code.size, code.locals, globals, builtins)
 
 
 @always_inline
@@ -168,7 +168,7 @@ def run(held, code, tstate, pc, oparg, function, called, given, defaults):
     arguments = [held.peek(given - i) for i in range(given)]
     for _ in range(oparg + 2):
         held.pop()
-    reach_host(held, code.at(pc))
+    reach_host(held, code, pc)
     frame = load_thread(tstate, layout['TOP'])
     jit.forget_raw_from(frame)
     scope = function & ~3
@@ -261,7 +261,7 @@ def make_function(held, code, tstate, pc, oparg):
     if function == 0:
         return DECLINED
     held.put(1, Ref(function))
-    discard(held, code.at(pc), body.word)
+    discard(held, code, pc, body.word)
     return pc
 
 

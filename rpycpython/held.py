@@ -29,17 +29,16 @@ class Ref(Value):
 class Held(object):
     if HOLDS_VALUES:
         _virtualizable_ = ['values[*]', 'depth', 'touched']
-    _immutable_fields_ = ['values', 'locals', 'frame', 'globals', 'builtins', 'unseen']
+    _immutable_fields_ = ['values', 'frame', 'globals', 'builtins']
 
-    def __init__(self, frame, size, locals, globals, builtins, unseen):
+    def __init__(self, frame, size, depth, globals, builtins):
         self = jit.hint(self, access_directly=True, fresh_virtualizable=True)
         self.values = [None] * size
-        self.depth = self.locals = locals
+        self.depth = depth
         self.touched = False
         self.frame = frame
         self.globals = globals
         self.builtins = builtins
-        self.unseen = unseen
 
     def sync(self):
         if HOLDS_VALUES:
@@ -127,9 +126,6 @@ class Held(object):
 
     def complete(self):
         self.write_out(self.depth, True)
-
-    def expose(self):
-        self.write_out(self.locals, not self.unseen)
 
     @jit.unroll_safe
     def forget_words(self, first):

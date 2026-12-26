@@ -11,22 +11,22 @@ def show_line(held, instruction):
     store_frame(held.frame, layout['INSTRUCTION'], instruction)
 
 
-def reach_host(held, instruction):
-    held.expose()
-    show_line(held, instruction)
+def reach_host(held, code, pc):
+    held.write_out(code.locals, not code.unseen)
+    show_line(held, code.at(pc))
 
 
-def discard(held, instruction, word):
+def discard(held, code, pc, word):
     if droppable(word):
         drop(word)
     else:
-        reach_host(held, instruction)
+        reach_host(held, code, pc)
         dispose(word)
 
 
-def discard_object(held, instruction, address):
+def discard_object(held, code, pc, address):
     if address != 0:
-        discard(held, instruction, address if count(address) >= 0 else address | 1)
+        discard(held, code, pc, address if count(address) >= 0 else address | 1)
 
 
 def take(held, n):

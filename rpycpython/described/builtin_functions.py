@@ -185,7 +185,7 @@ def call_builtin(held, code, tstate, pc, oparg):
     values = [held.pop() for _ in range(oparg + 2)]
     held.push(result)
     for i in range(moved, len(values)):
-        close(held, code.at(pc), values[i])
+        close(held, code, pc, values[i])
     return pc + 3
 
 
@@ -218,8 +218,8 @@ def subscript(held, code, tstate, pc, oparg):
         return DECLINED
     held.pop()
     held.put(1, Ref(result))
-    close(held, code.at(pc), index)
-    close(held, code.at(pc), container)
+    close(held, code, pc, index)
+    close(held, code, pc, container)
     return pc + 5
 
 
@@ -231,8 +231,8 @@ def contains(held, code, tstate, pc, oparg):
         return DECLINED
     held.pop()
     held.put(1, truth((found != 0) != (oparg != 0)))
-    close(held, code.at(pc), value)
-    close(held, code.at(pc), container)
+    close(held, code, pc, value)
+    close(held, code, pc, container)
     return pc + 1
 
 
@@ -258,7 +258,7 @@ def store_in_dict(held, code, tstate, pc, oparg):
     index = held.pop()
     held.pop()
     held.pop()
-    close(held, code.at(pc), index)
-    discard_object(held, code.at(pc), old)
-    close(held, code.at(pc), container)
+    close(held, code, pc, index)
+    discard_object(held, code, pc, old)
+    close(held, code, pc, container)
     return pc + 1

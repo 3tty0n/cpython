@@ -93,8 +93,8 @@ def is_op(held, code, tstate, pc, oparg):
     held.pop()
     held.pop()
     held.push(truth(same != (oparg != 0)))
-    discard(held, code.at(pc), left.word)
-    discard(held, code.at(pc), right.word)
+    discard(held, code, pc, left.word)
+    discard(held, code, pc, right.word)
     return pc
 
 
