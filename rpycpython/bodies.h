@@ -169,3 +169,4 @@ next_instruction(_PyInterpreterFrame *frame, _PyStackRef *stack_pointer, PyThrea
 #include "../Python/opcode_targets.h"
 #undef PyObject
 #include "../Python/generated_cases.c.h"
+#undef _Py_GetBaseCodeUnit
