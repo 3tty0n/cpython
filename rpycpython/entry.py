@@ -1,6 +1,6 @@
 from rpython.rlib import jit
 from rpython.rlib.debug import fatalerror
-from rpython.rlib.directentry import enter
+from rpython.rlib.directentry import entering
 from rpython.rlib.entrypoint import entrypoint_lowlevel
 from rpython.rlib.hoststubs import Envelope
 from rpython.rlib.rstackovf import NotStarted
@@ -13,6 +13,8 @@ from rpycpython.held import Fresh, Ref
 from rpycpython.host import opcodes, stubs
 from rpycpython.interp import interpret
 from rpycpython.numbers import known
+
+enter = entering(interpret)
 
 
 numbers = [number for name, number in opcodes]
@@ -46,7 +48,7 @@ def evaluate(index, frame, tstate, next_instr):
     held = activation_of(frame, code)
     held.sync()
     pc = (next_instr - code.start) >> 1
-    result = enter(code.way_at(pc), interpret, code, tstate, pc, held)
+    result = enter(code.way_at(pc), code, tstate, pc, held)
     if result is None:
         return 0
     if isinstance(result, Ref):
