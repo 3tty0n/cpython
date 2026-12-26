@@ -32,7 +32,7 @@ load_thread_int, store_thread_int = memory(THREAD[1])
 
 def fixed(value):
     value = jit.promote(value)
-    return value if jit.isconstant(value) or not jit.we_are_jitted() else 0
+    return value if jit.isconstant(value) or jit.current_trace_length() < 0 else 0
 
 
 def load_fixed(address, index):
