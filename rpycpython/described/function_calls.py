@@ -135,7 +135,7 @@ def accepts(function, code, given, tstate):
 
 @jit.unroll_safe
 def run(held, code, tstate, pc, oparg, function, called, given):
-    from rpycpython.interp import interpret
+    from rpycpython.interp import enter_callee
     for i in range(1, given + 1):
         held.settle(i)
     arguments = [held.peek(given - i) for i in range(given)]
@@ -156,7 +156,7 @@ def run(held, code, tstate, pc, oparg, function, called, given):
             inner.store(i, EMPTY)
     push_frame(tstate, called, held.frame, owned(function), inner)
     try:
-        return interpret(called, tstate, 0, inner)
+        return enter_callee(called, tstate, 0, inner)
     except StackOverflow:
         inner.complete()
         hand_over(frame, tstate)

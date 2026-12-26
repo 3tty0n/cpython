@@ -1,15 +1,13 @@
 from rpython.rlib import jit
-from rpython.rlib.directentry import enter, starts_from_words
+from rpython.rlib.directentry import enter
 from rpython.rlib.entrypoint import entrypoint_lowlevel
 from rpython.rlib.hoststubs import Envelope
 from rpython.rtyper.lltypesystem import rffi
 
 from rpycpython.codes import Code, codes, version_of
-from rpycpython.described.function_calls import activation_of
 from rpycpython.described.name_resolution import changed
-from rpycpython.held import Fresh, Ref
 from rpycpython.host import stubs
-from rpycpython.interp import interpret
+from rpycpython.interp import run
 from rpycpython.numbers import known
 
 
@@ -23,21 +21,6 @@ def adopt(address, text, length):
 
 def drop(version):
     codes.drop(version)
-
-
-def run(pc, code, frame, tstate):
-    held = activation_of(frame, code)
-    held.sync()
-    result = interpret(code, tstate, pc, held)
-    if result is None:
-        return 0
-    if isinstance(result, Ref):
-        return result.word
-    assert isinstance(result, Fresh)
-    return result.box(1)
-
-
-run = starts_from_words(run, greens=2)
 
 
 def evaluate(index, frame, tstate, next_instr):
