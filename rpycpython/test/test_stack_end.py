@@ -57,6 +57,45 @@ class StackEndTest(unittest.TestCase):
             self.assertEqual(got, wanted, room)
             self.assertEqual(may_refuse.value, 1, room)
 
+    def test_monitoring_starts_where_the_stack_is_refused(self):
+        words = stack_words()
+        if words is None:
+            self.skipTest('the library has no symbols')
+        limit, may_refuse = words
+        monitoring = sys.monitoring
+        monitoring.use_tool_id(3, 'test')
+        self.addCleanup(monitoring.free_tool_id, 3)
+        seen = []
+        monitoring.register_callback(3, monitoring.events.LINE, lambda code, line: seen.append(line))
+        self.addCleanup(monitoring.register_callback, 3, monitoring.events.LINE, None)
+
+        def switching(n):
+            total = 0
+            for i in range(n):
+                if i == n // 3:
+                    monitoring.set_events(3, monitoring.events.LINE)
+                if i == n // 2:
+                    monitoring.set_events(3, 0)
+                total += i & 7 if i % 3 else -1
+            return total
+
+        def deep(depth, n):
+            return (deep(depth - 1, n) if depth else switching(n)) + 1
+        for _ in range(300):
+            deep(3, 9)
+        switching(3000)
+        wanted = sum(i & 7 if i % 3 else -1 for i in range(600)) + 201
+        before = limit.value
+        self.addCleanup(setattr, limit, 'value', before)
+        for room in range(4096, 60000, 512):
+            del seen[:]
+            limit.value = room
+            got = deep(200, 600)
+            limit.value = before
+            self.assertEqual(got, wanted, room)
+            self.assertGreater(len(seen), 100, room)
+            self.assertEqual(may_refuse.value, 1, room)
+
 
 if __name__ == '__main__':
     rpycpython.enable(True)

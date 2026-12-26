@@ -10,16 +10,30 @@ from rpycpython.codes import Code, codes, version_of
 from rpycpython.described.function_calls import activation_of
 from rpycpython.described.name_resolution import changed
 from rpycpython.held import Fresh, Ref
-from rpycpython.host import stubs
+from rpycpython.host import opcodes, stubs
 from rpycpython.interp import interpret
 from rpycpython.numbers import known
+
+
+numbers = [number for name, number in opcodes]
+has_body = ''.join([chr(number in numbers) for number in range(256)])
+
+
+def is_complete(text):
+    for i in range(0, len(text), 2):
+        if text[i] != '\x00' and has_body[ord(text[i])] == '\x00':
+            return False
+    return True
 
 
 def adopt(address, text, length):
     known.fill()
     code = codes.find(version_of(address))
     if code is None:
-        code = codes.adopt(Code(address, rffi.charpsize2str(text, length)))
+        text = rffi.charpsize2str(text, length)
+        if not is_complete(text):
+            return 0
+        code = codes.adopt(Code(address, text))
     return code.index
 
 
