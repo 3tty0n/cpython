@@ -358,28 +358,24 @@ guest_find_in_dict(long dict, long text, long number)
 }
 
 long
-guest_set_in_dict(long word, long text, long number, long key, long value)
+guest_place_in_dict(long word, long text, long number)
 {
     PyDictObject *dict = (PyDictObject *)word;
+    return dict->_ma_watcher_tag & DICT_WATCHER_MASK || dict->ma_values != NULL ? UNKNOWN : find_place(dict, (PyObject *)text, number);
+}
+
+long
+guest_add_to_dict(long dict, long key, long value)
+{
     PyObject *object = (PyObject *)(value & ~3);
-    int borrowed = value & 1;
-    if (dict->_ma_watcher_tag & DICT_WATCHER_MASK || dict->ma_values != NULL) {
-        return UNKNOWN;
-    }
-    long place = find_place(dict, (PyObject *)text, number);
-    if (place > 0) {
-        long old = *(long *)place;
-        *(PyObject **)place = borrowed ? Py_NewRef(object) : object;
-        return old;
-    }
-    if (place == 0 && PyDict_SetItem((PyObject *)dict, (PyObject *)key, object) < 0) {
+    if (PyDict_SetItem((PyObject *)dict, (PyObject *)key, object) < 0) {
         PyErr_Clear();
         return UNKNOWN;
     }
-    if (place == 0 && !borrowed) {
+    if (!(value & 1)) {
         Py_DECREF(object);
     }
-    return place;
+    return 0;
 }
 
 long

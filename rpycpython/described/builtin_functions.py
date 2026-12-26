@@ -19,7 +19,8 @@ UNKNOWN = -1
 character = leaf('character', [lltype.Signed] * 2)
 find_in_dict = leaf('find_in_dict', [lltype.Signed] * 3)
 find_in_set = leaf('find_in_set', [lltype.Signed] * 3)
-set_in_dict = allocation('set_in_dict', [lltype.Signed] * 5)
+place_in_dict = leaf('place_in_dict', [lltype.Signed] * 3)
+add_to_dict = allocation('add_to_dict', [lltype.Signed] * 3)
 ask_kind = leaf('is_kind', [lltype.Signed] * 2)
 
 
@@ -258,12 +259,18 @@ def store_in_dict(held, code, tstate, pc, oparg):
         return DECLINED
     assert isinstance(container, Ref)
     address = container.word & ~3
-    size = load(address, layout['DICT'])
-    show_line(held, code.at(pc))
-    old = set_in_dict(address, text, content, held.boxed(1) & ~3, held.boxed(3))
-    if old == UNKNOWN:
+    place = place_in_dict(address, text, content)
+    if place == UNKNOWN:
         return DECLINED
-    if old == 0:
+    old = 0
+    if place != 0:
+        old = load(place, 0)
+        store(place, 0, take(held, 3))
+    else:
+        size = load(address, layout['DICT'])
+        show_line(held, code.at(pc))
+        if add_to_dict(address, held.boxed(1) & ~3, held.boxed(3)) == UNKNOWN:
+            return DECLINED
         store(address, layout['DICT'], size + 1)
     index = held.pop()
     held.pop()
