@@ -72,7 +72,7 @@ def always_true(held, code, tstate, pc, oparg):
         return DECLINED
     held.pop()
     held.push(truth(True))
-    close(held, code.at(pc), value)
+    close(held, code, pc, value)
     return pc + 3
 
 
@@ -87,8 +87,8 @@ def compare_identity(held, code, tstate, pc, oparg):
     held.pop()
     held.pop()
     held.push(truth(same == (oparg >> 5 == EQUAL)))
-    close(held, code.at(pc), right)
-    close(held, code.at(pc), left)
+    close(held, code, pc, right)
+    close(held, code, pc, left)
     return pc + 1
 
 
@@ -130,7 +130,7 @@ def load_attr(held, code, tstate, pc, oparg):
     held.put(1, Ref(owned(found | 1)))
     if oparg & 1:
         held.push(Ref(1))
-    discard(held, code.at(pc), owner.word)
+    discard(held, code, pc, owner.word)
     return pc + 9
 
 
@@ -149,8 +149,8 @@ def store_attr(held, code, tstate, pc, oparg):
     held.pop()
     held.pop()
     if old != 0:
-        discard_object(held, code.at(pc), old)
+        discard_object(held, code, pc, old)
     elif member.kind == FIELD:
         order(address + 8 * member.values, member.offset - member.values - layout['VALUES'])
-    discard(held, code.at(pc), owner.word)
+    discard(held, code, pc, owner.word)
     return pc + 4

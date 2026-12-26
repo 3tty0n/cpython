@@ -17,8 +17,6 @@ def get_additional_config_options():
                    cmdline='--borrow'),
         ChoiceOption('host_bodies', 'which bodies of the host run an instruction that is not described', ['general', 'specialised'],
                      default='specialised', cmdline='--host-bodies'),
-        BoolOption('host_generators', 'leave the frames of generators and coroutines to the host', default=True,
-                   cmdline='--host-generators'),
         BoolOption('moved_arguments', 'let a body of the host move the arguments of a call into the new frame in place of copying them',
                    default=True, cmdline='--moved-arguments'),
         BoolOption('check', 'use the descriptions outside of traces too and report a declined one that changed something',

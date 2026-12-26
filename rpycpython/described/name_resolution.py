@@ -95,7 +95,7 @@ def store_deref(held, code, tstate, pc, oparg):
     old = load(cell, layout['CELL'])
     store(cell, layout['CELL'], take(held, 1))
     held.pop()
-    discard_object(held, code.at(pc), old)
+    discard_object(held, code, pc, old)
     return pc
 
 

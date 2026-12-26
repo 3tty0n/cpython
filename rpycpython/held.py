@@ -124,15 +124,29 @@ class Held(object):
                     self.box(value)
                     return
 
-    @jit.unroll_safe
     def complete(self):
+        self.write_out(self.depth, True)
+
+    @jit.unroll_safe
+    def forget_words(self, first):
+        assert first >= 0
+        for i in range(first, self.depth):
+            if isinstance(self.values[i], Ref):
+                self.values[i] = None
+
+    @jit.unroll_safe
+    def write_out(self, known, boxes):
         if self.touched:
             for i in range(self.depth):
                 value = self.values[i]
                 if isinstance(value, Fresh):
+                    if not boxes:
+                        self.store(i, EMPTY)
+                        continue
                     self.box(value)
-                self.values[i] = None
+                    value = self.values[i]
+                self.values[i] = Ref(value.word, value.content) if i >= known and isinstance(value, Ref) else None
             stack_pointer = self.frame + 8 * (layout['SLOTS'] + self.depth)
             jit.forget_raw_from(stack_pointer)
             store_frame(self.frame, layout['STACK_POINTER'], stack_pointer)
-            self.touched = False
+            self.touched = known < self.depth or not boxes

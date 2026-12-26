@@ -19,6 +19,7 @@ load_int, store_int = memory(rffi.INT, cache_raw_reads=True)
 load_constant, _ = memory(lltype.Signed, immutable=True)
 load_frame, store_frame = memory(lltype.Signed, delayed_writes='frame')
 load_thread, store_thread = memory(lltype.Signed, delayed_writes='thread')
+load_state, store_state = memory(rffi.SIGNEDCHAR, delayed_writes='state')
 load_thread_int, store_thread_int = memory(rffi.INT, delayed_writes='thread')
 
 

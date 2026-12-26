@@ -9,7 +9,7 @@ from rpython.tool.udir import udir
 from rpython.translator.platform import platform
 from rpython.translator.tool.cbuild import ExternalCompilationInfo
 
-from rpycpython.options import options
+from rpycpython.options import described, options
 
 here = py.path.local(__file__).dirpath()
 source = here.dirpath()
@@ -43,7 +43,7 @@ functions = HostFunctions(headers.merge(ExternalCompilationInfo(
     include_dirs=[str(here)],
     separate_module_files=[str(here.join('module.c'))],
     compile_extra=['-DSPECIALISED_BODIES=%d' % (options.host_bodies == 'specialised'),
-                   '-DHOST_GENERATORS=%d' % options.host_generators,
+                   '-DHOST_GENERATORS=%d' % ('generators' not in described),
                    '-DMOVED_ARGUMENTS=%d' % options.moved_arguments] + (
         ['-DCOUNT_INSTRUCTIONS', '-fsanitize=thread', '--param=tsan-instrument-func-entry-exit=0'] if options.count else []),
     link_extra=['-Wl,--unresolved-symbols=ignore-all'])), ('long', lltype.Signed))
