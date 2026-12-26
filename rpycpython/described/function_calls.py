@@ -1,7 +1,7 @@
 from rpython.rlib import jit
 from rpython.rlib.hostlookups import LookupDomain
 from rpython.rlib.objectmodel import always_inline
-from rpython.rlib.rstackovf import StackOverflow
+from rpython.rlib.rstackovf import NotStarted
 from rpython.rtyper.lltypesystem import lltype
 from rpython.rtyper.tool import rffi_platform
 
@@ -157,7 +157,7 @@ def run(held, code, tstate, pc, oparg, function, called, given):
     push_frame(tstate, called, held.frame, owned(function), inner)
     try:
         return interpret(called, tstate, 0, inner)
-    except StackOverflow:
+    except NotStarted:
         inner.complete()
         hand_over(frame, tstate)
         return None

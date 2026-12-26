@@ -1,7 +1,9 @@
 from rpython.rlib import jit
+from rpython.rlib.debug import fatalerror
 from rpython.rlib.directentry import enter
 from rpython.rlib.entrypoint import entrypoint_lowlevel
 from rpython.rlib.hoststubs import Envelope
+from rpython.rlib.rstackovf import NotStarted
 from rpython.rtyper.lltypesystem import rffi
 
 from rpycpython.codes import Code, codes, version_of
@@ -48,14 +50,19 @@ def nothing(e):
     pass
 
 
-failure = Envelope(report=nothing, failed=1)
+def refused(e):
+    if not isinstance(e, NotStarted):
+        fatalerror('an exception in the middle of a function: %s' % e)
+
+
+failure = Envelope(report=refused, failed=1)
 installs = [
     stubs.callback('adopt', 'long code, str text, long length', 'long')(adopt),
     stubs.callback('drop', 'long version', 'void')(drop),
     stubs.callback('evaluate', 'long code, long frame, long tstate, long next_instr', 'long',
                    calls_host=True)(evaluate, failure),
     stubs.callback('changed', 'long scope, long name', 'void')(changed),
-    stubs.callback('set_param', 'str text', 'long')(set_param, failure)]
+    stubs.callback('set_param', 'str text', 'long')(set_param, Envelope(report=nothing, failed=1))]
 
 
 @entrypoint_lowlevel('main', [], c_name='guest_start')
