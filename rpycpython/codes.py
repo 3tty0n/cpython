@@ -1,6 +1,5 @@
 from rpython.rlib import jit
-from rpython.rlib.directentry import new_entry
-from rpython.rlib.objectmodel import always_inline
+from rpython.rlib.hostlookups import HostObject, object_table
 from rpython.rtyper.tool import rffi_platform
 
 from rpycpython.host import internals
@@ -29,27 +28,16 @@ class CConfig(object):
 layout = rffi_platform.configure(CConfig)
 
 
-class Entry(object):
-    _immutable_fields_ = ['pc', 'next', 'way']
-
-    def __init__(self, pc, next):
-        self.pc = pc
-        self.next = next
-        self.way = new_entry()
-
-
 def version_of(address):
     return load_int(address, layout['VERSION'])
 
 
-class Code(object):
-    _immutable_fields_ = ['address', 'version', 'text', 'start', 'consts', 'names', 'locals', 'size', 'frame_size', 'plain', 'arguments',
+class Code(HostObject):
+    _immutable_fields_ = ['address', 'text', 'start', 'consts', 'names', 'locals', 'size', 'frame_size', 'plain', 'arguments',
                           'constants']
 
     def __init__(self, address, text):
         self.address = address
-        self.version = version_of(address)
-        self.index = 0
         self.text = text
         self.start = address + layout['START']
         self.consts = load(address, layout['CONSTS'])
@@ -62,23 +50,6 @@ class Code(object):
         exact = self.plain and flags & layout['PACKED'] == 0 and load_int(address, layout['KEYWORDS']) == 0
         self.arguments = load_int(address, layout['ARGUMENTS']) if exact else -1
         self.constants = [None] * load(self.consts, layout['TUPLE_SIZE'])
-        self.entries = None
-
-    @always_inline
-    def way_at(self, pc):
-        entry = self.entries
-        if entry is not None and entry.pc == pc:
-            return entry.way
-        return self.find_way(pc)
-
-    def find_way(self, pc):
-        entry = self.entries
-        while entry is not None:
-            if entry.pc == pc:
-                return entry.way
-            entry = entry.next
-        self.entries = Entry(pc, self.entries)
-        return self.entries.way
 
     def at(self, pc):
         return self.start + 2 * (pc - 1)
@@ -95,32 +66,4 @@ def name_of(code, i):
     return constant(code.names, i) & ~3
 
 
-class Codes(object):
-    def __init__(self):
-        self.all = [None]
-        self.free = []
-        self.by_version = {}
-
-    def adopt(self, code):
-        self.by_version[code.version] = code
-        if self.free:
-            code.index = self.free.pop()
-            self.all[code.index] = code
-        else:
-            code.index = len(self.all)
-            self.all.append(code)
-        return code
-
-    def drop(self, version):
-        code = self.by_version.get(version, None)
-        if code is not None:
-            del self.by_version[version]
-            self.all[code.index] = None
-            self.free.append(code.index)
-
-    @jit.elidable
-    def find(self, version):
-        return self.by_version.get(version, None)
-
-
-codes = Codes()
+codes = object_table(lambda version: None)

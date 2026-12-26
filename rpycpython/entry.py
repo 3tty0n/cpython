@@ -28,25 +28,22 @@ def is_complete(text):
 
 def adopt(address, text, length):
     known.fill()
-    code = codes.find(version_of(address))
-    if code is None:
+    version = version_of(address)
+    if codes.find(version) is None:
         text = rffi.charpsize2str(text, length)
         if not is_complete(text):
             return 0
-        code = codes.adopt(Code(address, text))
-    return code.index
+        codes.keep(version, Code(address, text))
+    return version
 
 
-def drop(version):
-    codes.drop(version)
-
-
-def evaluate(index, frame, tstate, next_instr):
-    code = codes.all[index]
+def evaluate(version, frame, tstate, next_instr):
+    code = codes.find(version)
+    assert code is not None
     held = activation_of(frame, code)
     held.sync()
     pc = (next_instr - code.start) >> 1
-    result = enter(code.way_at(pc), interpret, code, tstate, pc, held)
+    result = enter(code.entry, interpret, code, tstate, pc, held)
     if result is None:
         return 0
     if isinstance(result, Ref):
@@ -72,7 +69,7 @@ def refused(e):
 failure = Envelope(report=refused, failed=1)
 installs = [
     stubs.callback('adopt', 'long code, str text, long length', 'long')(adopt),
-    stubs.callback('drop', 'long version', 'void')(drop),
+    stubs.callback('drop', 'long version', 'void')(codes.end),
     stubs.callback('evaluate', 'long code, long frame, long tstate, long next_instr', 'long',
                    calls_host=True)(evaluate, failure),
     stubs.callback('changed', 'long scope, long name', 'void')(changed),
