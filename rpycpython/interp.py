@@ -1,4 +1,5 @@
 from rpython.rlib import jit
+from rpython.rlib.directentry import inlined_or, starts_from_words
 from rpython.rlib.unroll import unrolling_iterable
 from rpython.tool.ansi_print import AnsiLogger
 
@@ -6,7 +7,7 @@ from rpycpython.check import check
 from rpycpython.described import (argument_binding, builtin_functions, control_flow, data_structures, function_calls, implicit_calls,
                                   iteration_protocol, member_lookup, name_resolution, primitive_operations, variable_access, generators)
 from rpycpython.groups import DECLINED, LEFT, RETURNED, numbers, shortcuts
-from rpycpython.held import HOLDS_VALUES
+from rpycpython.held import Fresh, HOLDS_VALUES, Ref
 from rpycpython.host import EXTENDED_ARG, bodies, opcodes, returned, unwind
 from rpycpython.options import options
 
@@ -92,3 +93,25 @@ def interpret(code, tstate, pc, held):
             if jit.we_are_jitted():
                 held.forget_words(code.locals)
             driver.can_enter_jit(pc=pc, code=code, tstate=tstate, held=held)
+
+
+def run(pc, code, frame, tstate):
+    held = function_calls.activation_of(frame, code)
+    held.sync()
+    result = interpret(code, tstate, pc, held)
+    if result is None:
+        return 0
+    if isinstance(result, Ref):
+        return result.word
+    assert isinstance(result, Fresh)
+    return result.box(1)
+
+
+def call_with_words(code, tstate, pc, held):
+    held.complete()
+    result = run(pc, code, held.frame, tstate)
+    return Ref(result) if result != 0 else None
+
+
+run = starts_from_words(run, greens=2, starts=driver if options.one_trace else None)
+enter_callee = inlined_or(interpret, driver, call_with_words) if options.one_trace else interpret

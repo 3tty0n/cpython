@@ -7,15 +7,13 @@ from rpython.rlib.rstackovf import NotStarted
 from rpython.rtyper.lltypesystem import lltype, rffi
 
 from rpycpython.codes import Code, codes, version_of
-from rpycpython.described.function_calls import activation_of
 from rpycpython.described.name_resolution import changed
-from rpycpython.held import Fresh, Ref
 from rpycpython.host import functions, here, opcodes, stubs
-from rpycpython.interp import interpret
+from rpycpython.interp import run
 from rpycpython.numbers import known
 from rpycpython.options import described
 
-enter = entering(interpret)
+enter = entering(run)
 
 
 numbers = [number for name, number in opcodes]
@@ -46,16 +44,8 @@ def drop(version):
 
 def evaluate(index, frame, tstate, next_instr):
     code = codes.all[index]
-    held = activation_of(frame, code)
-    held.sync()
     pc = (next_instr - code.start) >> 1
-    result = enter(code.way_at(pc), code, tstate, pc, held)
-    if result is None:
-        return 0
-    if isinstance(result, Ref):
-        return result.word
-    assert isinstance(result, Fresh)
-    return result.box(1)
+    return enter(code.way_at(pc), pc, code, frame, tstate)
 
 
 def set_param(text):

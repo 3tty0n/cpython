@@ -21,6 +21,7 @@ def get_additional_config_options():
                    default=True, cmdline='--moved-arguments'),
         BoolOption('known_callbacks', 'the host changes the memory of the guest only through the callbacks', default=True,
                    cmdline='--known-callbacks'),
+        BoolOption('one_trace', 'enter a function from compiled code as from C, so that it has one trace', default=True, cmdline='--one-trace'),
         BoolOption('check', 'use the descriptions outside of traces too and report a declined one that changed something',
                    default=False, cmdline='--check'),
         BoolOption('count', 'count the instructions in the bodies of the host, and let a host with counters see the writes', default=False,

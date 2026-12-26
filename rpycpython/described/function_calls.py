@@ -143,9 +143,9 @@ def accepts(function, code, given, tstate):
 
 
 def interpret_from(code, tstate, pc, held):
-    from rpycpython.interp import interpret
+    from rpycpython.interp import enter_callee
     try:
-        return interpret(code, tstate, pc, held)
+        return enter_callee(code, tstate, pc, held)
     except NotStarted:
         held.complete()
         hand_over(held.frame, tstate)
