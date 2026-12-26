@@ -189,6 +189,16 @@ def call_builtin(held, code, tstate, pc, oparg):
     return pc + 3
 
 
+@describes('LIST_APPEND')
+def list_append(held, code, tstate, pc, oparg):
+    values = held.peek(oparg + 1)
+    held.settle(1)
+    if not isinstance(values, Ref) or not append(held, values):
+        return DECLINED
+    held.pop()
+    return pc
+
+
 @describes('BINARY_OP')
 def subscript(held, code, tstate, pc, oparg):
     if oparg != SUBSCRIPT:

@@ -121,7 +121,7 @@ def store_fast_twice(held, code, tstate, pc, oparg):
     return store_fast(held, code, tstate, pc, oparg & 15)
 
 
-@describes('POP_TOP')
+@describes('POP_TOP', 'END_FOR')
 def pop_top(held, code, tstate, pc, oparg):
     value = held.peek(1)
     if isinstance(value, Ref) and not droppable(value.word):

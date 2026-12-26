@@ -5,21 +5,23 @@ from rpython.rlib.rstackovf import StackOverflow
 from rpython.rtyper.lltypesystem import lltype
 from rpython.rtyper.tool import rffi_platform
 
-from rpycpython.border import dispose, reach_host
+from rpycpython.border import discard, dispose, reach_host, show_line, take
 from rpycpython.codes import codes
 from rpycpython.described.data_structures import items_of, size_of
-from rpycpython.groups import DECLINED, LEFT, RETURNED, group
+from rpycpython.groups import DECLINED, LEFT, group, returned_to
 from rpycpython.held import EMPTY, Held, Ref
 from rpycpython.host import functions, internals
 from rpycpython.host import layout as frames
 from rpycpython.numbers import allocation, drop, droppable, known, layout as objects, leaf, owned, retain, retain_counted
 from rpycpython.raw import (fixed, load, load_fixed, load_frame, load_int, load_thread, load_thread_int, store_frame, store_thread,
-                            store_thread_int)
+                            store, store_thread_int)
 
 describes = group('function_calls')
 constructed = functions('guest_constructed', [lltype.Signed] * 2, lltype.Void, raises=False)
 host_constructor = leaf('constructor', [lltype.Signed])
 allocate = allocation('allocate', [lltype.Signed])
+new_function = allocation('new_function', [lltype.Signed] * 2)
+host_attribute = leaf('function_attribute', [lltype.Signed])
 named_default = leaf('named_default', [lltype.Signed] * 2)
 hand_over = functions('guest_hand_over', [lltype.Signed] * 2, lltype.Void, raises=False)
 
@@ -63,7 +65,7 @@ layout = rffi_platform.configure(CConfig)
 
 @always_inline
 def activation(frame, code, globals, builtins):
-    return Held(frame, code.size, code.locals, globals, builtins)
+    return Held(frame, code.size, code.locals, globals, builtins, code.unseen)
 
 
 @always_inline
@@ -94,10 +96,13 @@ def is_monitored(code):
     return False
 
 
+def may_enter(code, tstate):
+    return not is_monitored(code) and load_thread_int(tstate, layout['RECURSION']) > 1
+
+
 def fits(code, tstate):
     room = load_thread(tstate, layout['LIMIT']) - load_thread(tstate, layout['TOP'])
-    return (not is_monitored(code) and room > code.frame_size and
-            load_thread_int(tstate, layout['RECURSION']) > 1)
+    return room > code.frame_size and may_enter(code, tstate)
 
 
 def push_frame(tstate, code, previous, function, held):
@@ -116,9 +121,13 @@ def push_frame(tstate, code, previous, function, held):
     enter_frame(tstate, frame, -1)
 
 
+def allow_levels(tstate, more):
+    store_thread_int(tstate, layout['RECURSION'], load_thread_int(tstate, layout['RECURSION']) + more)
+
+
 def enter_frame(tstate, frame, recursion):
     store_thread(tstate, layout['CURRENT_FRAME'], frame)
-    store_thread_int(tstate, layout['RECURSION'], load_thread_int(tstate, layout['RECURSION']) + recursion)
+    allow_levels(tstate, recursion)
 
 
 @jit.unroll_safe
@@ -142,9 +151,18 @@ def defaults_for(function, code, given, tstate):
     return words
 
 
+def interpret_from(code, tstate, pc, held):
+    from rpycpython.interp import interpret
+    try:
+        return interpret(code, tstate, pc, held)
+    except StackOverflow:
+        held.complete()
+        hand_over(held.frame, tstate)
+        return None
+
+
 @jit.unroll_safe
 def run(held, code, tstate, pc, oparg, function, called, given, defaults):
-    from rpycpython.interp import interpret
     for i in range(1, given + 1):
         held.settle(i)
     arguments = [held.peek(given - i) for i in range(given)]
@@ -163,20 +181,15 @@ def run(held, code, tstate, pc, oparg, function, called, given, defaults):
         else:
             inner.store(i, EMPTY)
     push_frame(tstate, called, held.frame, owned(function), inner)
-    try:
-        return interpret(called, tstate, 0, inner)
-    except StackOverflow:
-        inner.complete()
-        hand_over(frame, tstate)
-        return None
+    return interpret_from(called, tstate, 0, inner)
 
 
-def push_result(held, code, pc, result):
+def push_result(held, code, target, result):
     held.push(result)
     if is_monitored(code):
         held.complete()
-        return RETURNED
-    return pc + 3
+        return returned_to(target)
+    return target
 
 
 def ask_constructor(kind, tag):
@@ -201,12 +214,12 @@ def construct(held, code, tstate, pc, oparg, kind):
     held.put(oparg + 1, Ref(made))
     result = run(held, code, tstate, pc, oparg, init | 1, called, oparg + 1, defaults)
     if isinstance(result, Ref) and result.word | 1 == known.none:
-        return push_result(held, code, pc, Ref(made))
+        return push_result(held, code, pc + 3, Ref(made))
     if result is not None:
         held.push(result)
         held.complete()
     constructed(held.frame, made)
-    return RETURNED
+    return returned_to(pc + 3)
 
 
 @describes('CALL')
@@ -234,8 +247,38 @@ def call(held, code, tstate, pc, oparg):
         drop(function.word)
     result = run(held, code, tstate, pc, oparg, word, called, given, defaults)
     if result is None:
-        return RETURNED
-    return push_result(held, code, pc, result)
+        return returned_to(pc + 3)
+    return push_result(held, code, pc + 3, result)
+
+
+@describes('MAKE_FUNCTION')
+def make_function(held, code, tstate, pc, oparg):
+    body = held.peek(1)
+    if not isinstance(body, Ref):
+        return DECLINED
+    show_line(held, code.at(pc))
+    function = new_function(body.word & ~3, held.globals)
+    if function == 0:
+        return DECLINED
+    held.put(1, Ref(function))
+    discard(held, code.at(pc), body.word)
+    return pc
+
+
+@jit.elidable
+def attribute_place(which):
+    return host_attribute(which)
+
+
+@describes('SET_FUNCTION_ATTRIBUTE')
+def set_function_attribute(held, code, tstate, pc, oparg):
+    function = held.peek(1)
+    if not isinstance(function, Ref):
+        return DECLINED
+    store(function.word & ~3, attribute_place(oparg), take(held, 2))
+    held.pop()
+    held.put(1, function)
+    return pc
 
 
 @describes('RESUME')
@@ -245,26 +288,48 @@ def resume(held, code, tstate, pc, oparg):
     return pc + 1
 
 
-@describes('RETURN_VALUE')
-@jit.unroll_safe
-def return_value(held, code, tstate, pc, oparg):
-    frame = held.frame
-    if (not code.plain or load_frame(frame, frames['FRAME_OBJECT']) != 0 or load_frame(frame, layout['FRAME_LOCALS']) != 0 or
-            load_thread(tstate, layout['CHUNK']) + layout['CHUNK_START'] == frame):
-        return DECLINED
-    value = held.peek(1)
-    if isinstance(value, Ref):
-        value = Ref(owned(value.word), value.content)
-    held.put(1, value)
-    words = [held.local_word(i) for i in range(code.locals)]
-    words.append(load_frame(frame, layout['FUNCTION']))
-    words.append(load_frame(frame, layout['EXECUTABLE']))
+def is_seen(frame):
+    return load_frame(frame, frames['FRAME_OBJECT']) != 0 or load_frame(frame, layout['FRAME_LOCALS']) != 0
+
+
+def begins_chunk(frame, tstate):
+    return load_thread(tstate, layout['CHUNK']) + layout['CHUNK_START'] == frame
+
+
+def pop_frame(frame, tstate):
     store_thread(tstate, layout['TOP'], frame)
     enter_frame(tstate, load_frame(frame, layout['PREVIOUS']), 1)
     jit.forget_raw_from(frame)
+
+
+def outlive(value):
+    return Ref(owned(value.word), value.content) if isinstance(value, Ref) else value
+
+
+@jit.unroll_safe
+def words_of(held, code):
+    words = [held.local_word(i) for i in range(code.locals)]
+    words.append(load_frame(held.frame, layout['FUNCTION']))
+    return words
+
+
+@jit.unroll_safe
+def release(words):
     for word in words:
         if droppable(word):
             drop(word)
         else:
             dispose(word)
+
+
+@describes('RETURN_VALUE')
+def return_value(held, code, tstate, pc, oparg):
+    frame = held.frame
+    if not code.plain or is_seen(frame) or begins_chunk(frame, tstate):
+        return DECLINED
+    held.put(1, outlive(held.peek(1)))
+    words = words_of(held, code)
+    words.append(load_frame(frame, layout['EXECUTABLE']))
+    pop_frame(frame, tstate)
+    release(words)
     return LEFT

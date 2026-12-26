@@ -5,6 +5,7 @@ from rpython.rtyper.tool import rffi_platform
 
 from rpycpython.host import internals
 from rpycpython.numbers import constant
+from rpycpython.options import described
 from rpycpython.raw import load, load_int
 
 
@@ -22,11 +23,13 @@ class CConfig(object):
     OPTIMIZED = rffi_platform.ConstantInteger('CO_OPTIMIZED')
     RESUMABLE = rffi_platform.ConstantInteger('CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR')
     PACKED = rffi_platform.ConstantInteger('CO_VARARGS | CO_VARKEYWORDS')
+    UNSEEN = rffi_platform.ConstantInteger('CO_NO_MONITORING_EVENTS')
     VERSION = rffi_platform.ConstantInteger('offsetof(PyCodeObject, co_version) / 4')
     TUPLE_SIZE = rffi_platform.ConstantInteger('offsetof(PyVarObject, ob_size) / 8')
 
 
 layout = rffi_platform.configure(CConfig)
+RESUMES = 'generators' in described
 
 
 class Entry(object):
@@ -43,8 +46,8 @@ def version_of(address):
 
 
 class Code(object):
-    _immutable_fields_ = ['address', 'version', 'text', 'start', 'consts', 'names', 'locals', 'size', 'frame_size', 'plain', 'arguments',
-                          'named', 'constants']
+    _immutable_fields_ = ['address', 'version', 'text', 'start', 'consts', 'names', 'locals', 'size', 'frame_size', 'plain', 'resumable',
+                          'unseen', 'arguments', 'named', 'constants']
 
     def __init__(self, address, text):
         self.address = address
@@ -59,7 +62,9 @@ class Code(object):
         self.frame_size = 8 * load_int(address, layout['FRAME'])
         flags = load_int(address, layout['FLAGS'])
         self.plain = flags & (layout['OPTIMIZED'] | layout['RESUMABLE']) == layout['OPTIMIZED']
-        exact = self.plain and flags & layout['PACKED'] == 0
+        self.resumable = flags & layout['RESUMABLE'] != 0
+        self.unseen = flags & layout['UNSEEN'] != 0
+        exact = (self.plain or RESUMES and self.resumable) and flags & layout['PACKED'] == 0
         self.arguments = load_int(address, layout['ARGUMENTS']) if exact else -1
         self.named = load_int(address, layout['KEYWORDS'])
         self.constants = [None] * load(self.consts, layout['TUPLE_SIZE'])

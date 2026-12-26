@@ -51,6 +51,12 @@ typedef _Py_CODEUNIT *(*py_tail_call_funcptr)(PARAMS);
     { \
         COUNT(name); \
         begin((_PyInterpreterFrame *)frame); \
+        if (name == CALL || name == CALL_KW) { \
+            replace_consumer((_PyInterpreterFrame *)frame, name == CALL_KW, (int)oparg); \
+        } \
+        if (name == RESUME) { \
+            skip_instrumentation(_PyFrame_GetCode((_PyInterpreterFrame *)frame), (PyThreadState *)tstate); \
+        } \
         int now = ((_Py_CODEUNIT *)next_instr)->op.code; \
         return (long)(SPECIALISED_BODIES && _PyOpcode_Deopt[now] == name ? instruction_funcptr_handler_table[now] : _TAIL_CALL_##name)( \
             (_PyInterpreterFrame *)frame, _PyFrame_GetStackPointer((_PyInterpreterFrame *)frame), \
@@ -105,6 +111,8 @@ is_monitored(_PyInterpreterFrame *frame)
 }
 
 static void make_way(void);
+static void skip_instrumentation(PyCodeObject *code, PyThreadState *tstate);
+static void replace_consumer(_PyInterpreterFrame *frame, int has_names, int given);
 
 static void
 hand_over(_PyInterpreterFrame *frame, PyThreadState *tstate)

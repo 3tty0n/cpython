@@ -1,5 +1,6 @@
 from rpython.rtyper.tool import rffi_platform
 
+from rpycpython.border import discard
 from rpycpython.groups import DECLINED, group, numbers
 from rpycpython.held import Ref
 from rpycpython.host import internals
@@ -78,19 +79,22 @@ def jump_backward(held, code, tstate, pc, oparg):
     return pc + 1 - oparg
 
 
+@describes('JUMP_BACKWARD_NO_INTERRUPT')
+def jump_backward_without_interrupt(held, code, tstate, pc, oparg):
+    return pc - oparg
+
+
 @describes('IS_OP')
 def is_op(held, code, tstate, pc, oparg):
     left, right = held.peek(2), held.peek(1)
-    if not isinstance(left, Ref) or not isinstance(right, Ref) or left.word == right.word and left.word & 1 == 0:
-        return DECLINED
-    if not droppable(left.word) or not droppable(right.word):
+    if not isinstance(left, Ref) or not isinstance(right, Ref):
         return DECLINED
     same = left.word | 1 == right.word | 1
     held.pop()
     held.pop()
     held.push(truth(same != (oparg != 0)))
-    drop(left.word)
-    drop(right.word)
+    discard(held, code.at(pc), left.word)
+    discard(held, code.at(pc), right.word)
     return pc
 
 

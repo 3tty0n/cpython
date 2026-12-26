@@ -1,5 +1,6 @@
 #include "bodies.h"
 #include "pycore_debug_offsets.h"
+#include "marshal.h"
 
 #ifdef Py_DEBUG
 #define ABIFLAGS "d"
@@ -22,11 +23,25 @@ static long guest_frames, host_frames, handed_over;
 enum {RECENT = 4096};
 static uint64_t recent[RECENT];
 
+static PyObject *consumers, *shims;
+
+static void
+drop_shims(uint32_t version)
+{
+    PyObject *raised = PyErr_GetRaisedException(), *key = PyLong_FromUnsignedLong(version);
+    if (key == NULL || PyDict_Pop(shims, key, NULL) < 0) {
+        PyErr_Clear();
+    }
+    Py_XDECREF(key);
+    PyErr_SetRaisedException(raised);
+}
+
 static int
 code_dies(PyCodeEvent event, PyCodeObject *code)
 {
     if (event == PY_CODE_EVENT_DESTROY && code->co_version != 0) {
         recent[code->co_version % RECENT] = 0;
+        drop_shims(code->co_version);
         guest_drop(code->co_version);
     }
     return 0;
@@ -48,6 +63,177 @@ code_of(PyCodeObject *code)
         *place = (uint64_t)adopted << 32 | version;
     }
     return (long)(*place >> 32);
+}
+
+static PyObject *
+follow_step(PyObject *keys, PyObject *item)
+{
+    return Py_TYPE(keys)->tp_iternext(keys);
+}
+
+static PyObject *
+follow(PyObject *module, PyObject *keys)
+{
+    static PyMethodDef step = {"follow_step", follow_step, METH_O};
+    PyObject *iterator = PyObject_GetIter(keys);
+    PyObject *result = iterator == NULL ? NULL : PyCFunction_New(&step, iterator);
+    Py_XDECREF(iterator);
+    return result;
+}
+
+void
+guest_learn_consumers(const char *source)
+{
+    static PyMethodDef definition = {"follow", follow, METH_O};
+    PyObject *scope = PyDict_New(), *builtins = PyDict_Copy(_PyInterpreterState_GET()->builtins_copy);
+    PyObject *follower = PyCFunction_New(&definition, NULL), *code = Py_CompileString(source, "consumers.py", Py_file_input);
+    if (scope == NULL || builtins == NULL || follower == NULL || code == NULL || PyDict_SetItemString(scope, "__builtins__", builtins) < 0 ||
+        PyDict_SetItemString(scope, "follow", follower) < 0 || PyEval_EvalCode(code, scope, scope) == NULL) {
+        PyErr_Print();
+        Py_FatalError("the consumers do not compile");
+    }
+    consumers = PyDict_GetItemString(scope, "consumers");
+    shims = PyDict_New();
+}
+
+static PyObject *
+find_consumer(PyObject *callable)
+{
+    int may_be = PyCFunction_CheckExact(callable) || PyType_CheckExact(callable) || Py_IS_TYPE(callable, &PyMethodDescr_Type);
+    return may_be ? PyDict_GetItem(consumers, callable) : NULL;
+}
+
+long
+guest_is_consumer(long callable)
+{
+    return find_consumer((PyObject *)callable) != NULL;
+}
+
+static PyObject *
+copy_as_shim(PyObject *function)
+{
+    PyObject *text = PyMarshal_WriteObjectToString(PyFunction_GET_CODE(function), Py_MARSHAL_VERSION);
+    PyObject *code = text == NULL ? NULL : PyMarshal_ReadObjectFromString(PyBytes_AS_STRING(text), PyBytes_GET_SIZE(text));
+    Py_XDECREF(text);
+    if (code == NULL) {
+        return NULL;
+    }
+    ((PyCodeObject *)code)->_co_firsttraceable = (int)Py_SIZE(code);
+    ((PyCodeObject *)code)->co_flags |= CO_NO_MONITORING_EVENTS;
+    PyObject *shim = PyFunction_New(code, PyFunction_GET_GLOBALS(function));
+    Py_DECREF(code);
+    if (shim != NULL) {
+        PyObject *defaults = PyFunction_GET_DEFAULTS(function), *named = PyFunction_GET_KW_DEFAULTS(function);
+        PyFunction_SetDefaults(shim, defaults == NULL ? Py_None : defaults);
+        PyFunction_SetKwDefaults(shim, named == NULL ? Py_None : named);
+    }
+    return shim;
+}
+
+static int
+takes(PyCodeObject *code, PyObject *defaults, int given, PyObject *names)
+{
+    int optional = defaults == NULL ? 0 : (int)PyTuple_GET_SIZE(defaults);
+    if (given > code->co_argcount || given < code->co_argcount - optional) {
+        return 0;
+    }
+    int first = given > code->co_posonlyargcount ? given : code->co_posonlyargcount;
+    for (Py_ssize_t n = 0; names != NULL && n < PyTuple_GET_SIZE(names); n++) {
+        int i = first, last = code->co_argcount + code->co_kwonlyargcount;
+        while (i < last && !_PyUnicode_Equal(PyTuple_GET_ITEM(code->co_localsplusnames, i), PyTuple_GET_ITEM(names, n))) {
+            i++;
+        }
+        if (i == last) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static PyObject *
+shim_for(PyObject *callable, uint32_t version, int given, int bound, PyObject *names)
+{
+    PyObject *function = version == 0 ? NULL : find_consumer(callable);
+    if (function == NULL || bound != Py_IS_TYPE(callable, &PyMethodDescr_Type) ||
+        !takes((PyCodeObject *)PyFunction_GET_CODE(function), PyFunction_GET_DEFAULTS(function), given + bound, names)) {
+        return NULL;
+    }
+    PyObject *key = PyLong_FromUnsignedLong(version), *made = NULL, *shim = NULL;
+    if (key != NULL && PyDict_SetDefaultRef(shims, key, Py_None, &made) >= 0) {
+        if (made == Py_None) {
+            Py_DECREF(made);
+            made = PyDict_New();
+            if (made != NULL && PyDict_SetItem(shims, key, made) < 0) {
+                Py_CLEAR(made);
+            }
+        }
+        shim = made == NULL ? NULL : PyDict_GetItem(made, callable);
+        if (made != NULL && shim == NULL && (shim = copy_as_shim(function)) != NULL) {
+            int failed = PyDict_SetItem(made, callable, shim);
+            Py_DECREF(shim);
+            shim = failed ? NULL : shim;
+        }
+    }
+    Py_XDECREF(key);
+    Py_XDECREF(made);
+    PyErr_Clear();
+    return shim;
+}
+
+long
+guest_shim(long callable, long version, long given, long bound)
+{
+    PyObject *raised = PyErr_GetRaisedException();
+    PyObject *shim = shim_for((PyObject *)callable, (uint32_t)version, (int)given, (int)bound, NULL);
+    PyErr_SetRaisedException(raised);
+    return (long)shim;
+}
+
+static uint32_t
+version_of_callback(PyObject *items, PyObject *names, _PyStackRef *named)
+{
+    if (PyGen_CheckExact(items)) {
+        return _PyFrame_GetCode(&((PyGenObject *)items)->gi_iframe)->co_version;
+    }
+    for (Py_ssize_t n = 0; names != NULL && n < PyTuple_GET_SIZE(names); n++) {
+        PyObject *value = PyStackRef_AsPyObjectBorrow(named[n]);
+        if (PyFunction_Check(value) && PyUnicode_EqualToUTF8(PyTuple_GET_ITEM(names, n), "key")) {
+            return ((PyCodeObject *)PyFunction_GET_CODE(value))->co_version;
+        }
+    }
+    return 0;
+}
+
+static void
+skip_instrumentation(PyCodeObject *code, PyThreadState *tstate)
+{
+    if (code->co_flags & CO_NO_MONITORING_EVENTS) {
+        code->_co_instrumentation_version = tstate->eval_breaker & ~_PY_EVAL_EVENTS_MASK;
+    }
+}
+
+static void
+replace_consumer(_PyInterpreterFrame *frame, int has_names, int given)
+{
+    _PyStackRef *arguments = frame->stackpointer - has_names - given;
+    PyObject *names = has_names ? PyStackRef_AsPyObjectBorrow(frame->stackpointer[-1]) : NULL;
+    int positional = given - (has_names ? (int)PyTuple_GET_SIZE(names) : 0);
+    if (positional == 0 || _PyFrame_GetCode(frame)->co_flags & CO_NO_MONITORING_EVENTS) {
+        return;
+    }
+    uint32_t version = version_of_callback(PyStackRef_AsPyObjectBorrow(arguments[0]), names, arguments + positional);
+    PyObject *callable = version == 0 ? NULL : PyStackRef_AsPyObjectBorrow(arguments[-2]);
+    int bound = !PyStackRef_IsNull(arguments[-1]);
+    if (callable == NULL || (bound && (!Py_IS_TYPE(callable, &PyMethodDescr_Type) ||
+                                       PyStackRef_TYPE(arguments[-1]) != PyDescr_TYPE(callable)))) {
+        return;
+    }
+    PyObject *shim = shim_for(callable, version, positional, bound, names);
+    if (shim != NULL) {
+        _PyStackRef old = arguments[-2];
+        arguments[-2] = PyStackRef_FromPyObjectNew(shim);
+        PyStackRef_CLOSE(old);
+    }
 }
 
 void
@@ -93,6 +279,13 @@ is_taken(PyCodeObject *code)
     return !HOST_GENERATORS || !(code->co_flags & (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR));
 }
 
+static void
+tell_kind_of_return(PyThreadState *tstate, _PyInterpreterFrame *frame)
+{
+    ((_PyThreadStateImpl *)tstate)->generator_return_kind =
+        _PyGen_GetGeneratorFromFrame(frame)->gi_frame_state == FRAME_CLEARED ? GENERATOR_RETURN : GENERATOR_YIELD;
+}
+
 static PyObject *
 evaluate(PyThreadState *tstate, _PyInterpreterFrame *frame, int throwflag)
 {
@@ -112,11 +305,14 @@ evaluate(PyThreadState *tstate, _PyInterpreterFrame *frame, int throwflag)
         return NULL;
     }
     guest_frames++;
+    int unseen = (_PyFrame_GetCode(frame)->co_flags & CO_NO_MONITORING_EVENTS) != 0;
+    int is_generator = frame->owner == FRAME_OWNED_BY_GENERATOR;
     Activation here;
     enter(&here, tstate, frame);
     running = &here;
     frame->previous = &here.entry.frame;
     tstate->current_frame = frame;
+    tstate->py_recursion_remaining += unseen;
     _Py_CODEUNIT *next_instr = label_start_frame(frame, NULL, tstate, NULL, 0, 1);
     long result = next_instr == NULL ? 0 : guest_evaluate(code, (long)frame, (long)tstate, (long)next_instr);
     if (result == NOT_STARTED) {
@@ -125,8 +321,12 @@ evaluate(PyThreadState *tstate, _PyInterpreterFrame *frame, int throwflag)
     else if (result != 0) {
         here.entry.stack[0].bits = (uintptr_t)result;
     }
+    tstate->py_recursion_remaining -= unseen;
     running = here.outer;
     tstate->current_frame = here.entry.frame.previous;
+    if (is_generator) {
+        tell_kind_of_return(tstate, frame);
+    }
     return PyStackRef_IsNull(here.entry.stack[0]) ? NULL : PyStackRef_AsPyObjectSteal(here.entry.stack[0]);
 }
 
@@ -151,6 +351,7 @@ static long violations;
 long
 guest_known_word(long which)
 {
+    PyObject *builtins = _PyInterpreterState_GET()->builtins_copy;
     struct callable_cache *functions = &_PyInterpreterState_GET()->callable_cache;
     PyObject *known[] = {(PyObject *)&PyLong_Type, (PyObject *)&PyFloat_Type, Py_True, Py_False, Py_None,
                          (PyObject *)&PyFunction_Type, (PyObject *)&PyList_Type, (PyObject *)&PyTuple_Type,
@@ -159,7 +360,8 @@ guest_known_word(long which)
                          (PyObject *)&PyDict_Type, (PyObject *)&PySet_Type, (PyObject *)&PyBytes_Type, (PyObject *)&PyFrozenSet_Type,
                          (PyObject *)&PyCFunction_Type, functions->len, functions->isinstance,
                          _PyType_Lookup(&PyDict_Type, &_Py_ID(get)), functions->list_append,
-                          (PyObject *)_PyFunction_Vectorcall};
+                          (PyObject *)_PyFunction_Vectorcall, (PyObject *)&PyGen_Type, (PyObject *)&PyCoro_Type,
+                         PyDict_GetItemString(builtins, "next")};
     return which < 2 || which >= 5 ? (long)known[which] : (long)PyStackRef_FromPyObjectSteal(known[which]).bits;
 }
 
@@ -382,18 +584,6 @@ guest_is_kind(long kind, long wanted)
 }
 
 long
-guest_named_default(long word, long which)
-{
-    PyObject *defaults = PyFunction_GET_KW_DEFAULTS(word);
-    PyCodeObject *code = (PyCodeObject *)PyFunction_GET_CODE(word);
-    if (defaults == NULL || ((PyDictObject *)defaults)->ma_keys->dk_kind == DICT_KEYS_GENERAL) {
-        return 0;
-    }
-    PyObject *name = PyTuple_GET_ITEM(code->co_localsplusnames, code->co_argcount + which);
-    return (long)_PyDict_GetItem_KnownHash(defaults, name, PyObject_Hash(name));
-}
-
-long
 guest_constructor(long word)
 {
     PyTypeObject *type = (PyTypeObject *)word;
@@ -417,6 +607,51 @@ long
 guest_allocate(long type)
 {
     return made(PyType_GenericAlloc((PyTypeObject *)type, 0));
+}
+
+long
+guest_new_function(long code, long globals)
+{
+    if (((PyDictObject *)globals)->ma_keys->dk_kind == DICT_KEYS_GENERAL) {
+        return 0;
+    }
+    PyObject *function = PyFunction_New((PyObject *)code, (PyObject *)globals);
+    if (function != NULL) {
+        _PyFunction_SetVersion((PyFunctionObject *)function, ((PyCodeObject *)code)->co_version);
+    }
+    return made(function);
+}
+
+long
+guest_function_attribute(long which)
+{
+    return _Py_FunctionAttributeOffsets[which] / 8;
+}
+
+long
+guest_named_default(long word, long which)
+{
+    PyObject *defaults = PyFunction_GET_KW_DEFAULTS(word);
+    PyCodeObject *code = (PyCodeObject *)PyFunction_GET_CODE(word);
+    if (defaults == NULL || ((PyDictObject *)defaults)->ma_keys->dk_kind == DICT_KEYS_GENERAL) {
+        return 0;
+    }
+    PyObject *name = PyTuple_GET_ITEM(code->co_localsplusnames, code->co_argcount + which);
+    return (long)_PyDict_GetItem_KnownHash(defaults, name, PyObject_Hash(name));
+}
+
+long
+guest_new_generator(long function)
+{
+    return _PyThreadState_GET()->coroutine_origin_tracking_depth ? 0 : made(_Py_MakeCoro((PyFunctionObject *)function));
+}
+
+void
+guest_stop(long word)
+{
+    PyObject *value = PyStackRef_AsPyObjectSteal((_PyStackRef){.bits = word});
+    value == Py_None ? PyErr_SetNone(PyExc_StopIteration) : (void)_PyGen_SetStopIterationValue(value);
+    Py_DECREF(value);
 }
 
 long

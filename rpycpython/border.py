@@ -12,7 +12,7 @@ def show_line(held, instruction):
 
 
 def reach_host(held, instruction):
-    held.complete()
+    held.expose()
     show_line(held, instruction)
 
 
