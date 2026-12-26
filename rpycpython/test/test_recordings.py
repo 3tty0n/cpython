@@ -146,8 +146,9 @@ def opcodes_of(code):
 def described():
     names = set()
     for path in glob.glob(os.path.join(HERE, '..', 'described', '*.py')):
-        for line in re.findall(r'@describes\((.*?)\)', open(path).read(), re.S):
-            names |= set(re.findall(r"'(\w+)'", line))
+        with open(path, encoding='utf-8') as source:
+            for line in re.findall(r'@describes\((.*?)\)', source.read(), re.S):
+                names |= set(re.findall(r"'(\w+)'", line))
     return names
 
 
