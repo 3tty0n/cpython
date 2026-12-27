@@ -40,6 +40,30 @@ def down(depth, plain):
 """
 
 
+WALK = """
+def walk(depth, seen):
+    seen[0] += 1
+    total = depth
+    n = 0
+    while n < 11:
+        n += 1
+        total += n
+    if depth:
+        total += walk(depth - 1, seen)
+    for i in (1, 2, 3, 4, 5, 6, 7):
+        total += i
+    return total
+"""
+
+
+def fresh_walk():
+    scope = {}
+    exec(WALK, scope)
+    for i in range(300):
+        scope['walk'](i % 6, [0])
+    return scope['walk']
+
+
 def fresh():
     scope = {}
     exec(SOURCE, scope)
@@ -71,6 +95,23 @@ class StackEndTest(unittest.TestCase):
             self.assertEqual(got, wanted, room)
             self.assertEqual(may_refuse.value, 1, room)
         self.assertGreater(rpycpython.stats()['handed_over'], handed_over + 10)
+
+    def test_a_refused_loop_does_not_start_its_function_again(self):
+        words = stack_words()
+        if words is None:
+            self.skipTest('the library has no symbols')
+        limit, may_refuse = words
+        before = limit.value
+        self.addCleanup(setattr, limit, 'value', before)
+        wanted = sum(range(61)) + 61 * (66 + 28)
+        for i, room in enumerate(range(256, 40000, 80)):
+            if i % 8 == 0:
+                walk = fresh_walk()
+            seen = [0]
+            limit.value = room
+            got = walk(60, seen)
+            limit.value = before
+            self.assertEqual((got, seen[0]), (wanted, 61), room)
 
     def test_monitoring_starts_where_the_stack_is_refused(self):
         words = stack_words()
