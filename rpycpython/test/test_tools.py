@@ -4,6 +4,11 @@ import unittest
 
 import rpycpython
 
+try:
+    import _testinternalcapi as internals
+except ImportError:
+    internals = None
+
 PROGRAM = '''
 def leaf(i, act):
     act()
@@ -222,6 +227,43 @@ class ToolsTest(unittest.TestCase):
             self.assertEqual(rpycpython.stats()['guest_frames'], before)
         finally:
             rpycpython.enable(True)
+
+
+CALLS = ['f(i)', 'f(i, b=2)', 'f(*(i,))', 'box.item', 'box[i]', 'box[i] = i', 'Box(i)', 'box.get(i)', 'for x in g(i): pass', 'next(g(i))',
+         'sum(x for x in (i,))']
+INSTALLED = '''
+class Box:
+    def __init__(self, v=1): self.v = v
+    @property
+    def item(self): return self.v
+    def __getitem__(self, i): return i
+    def __setitem__(self, i, v): self.v = v
+    def get(self, i): return i
+def f(a, b=1): return a
+def g(a): yield a
+box = Box()
+def loop(n, start, stop):
+    for i in range(n):
+        if i == n - 20: start()
+        %s
+    stop()
+'''
+
+
+@unittest.skipUnless(internals, 'needs _testinternalcapi')
+class EvaluatorTest(unittest.TestCase):
+    def test_every_call_notices_an_evaluator_that_is_installed_in_a_trace(self):
+        for call in CALLS:
+            found = []
+            for guest in False, True:
+                rpycpython.enable(guest)
+                scope, names = {}, []
+                exec(INSTALLED % call, scope)
+                scope['loop'](5000, lambda: internals.set_eval_frame_record(names), internals.set_eval_frame_default)
+                found.append(names)
+            self.assertEqual(found[1], found[0], call)
+            self.assertGreaterEqual(len(found[0]), 20)
+        rpycpython.enable(True)
 
 
 if __name__ == '__main__':

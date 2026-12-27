@@ -96,7 +96,8 @@ def is_monitored(code):
 
 
 def may_enter(code, tstate):
-    return not is_monitored(code) and load_thread_int(tstate, layout['RECURSION']) > 1
+    return (load(known.evaluator_place, 0) == known.evaluator and not is_monitored(code) and
+            load_thread_int(tstate, layout['RECURSION']) > 1)
 
 
 def fits(code, tstate):

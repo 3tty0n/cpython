@@ -417,6 +417,47 @@ guest_unwind(long frame_word, long tstate, long next_instr)
 }
 
 static long violations;
+static struct {PyObject *object; long by;} notes[16];
+static int noted;
+
+static void
+note(PyObject *object, long by)
+{
+    if (noted < 16) {
+        notes[noted].object = object;
+        notes[noted++].by = by;
+    }
+}
+
+void
+guest_start_notes(void)
+{
+    noted = 0;
+}
+
+long
+guest_noted(long word)
+{
+    PyObject *object = (PyObject *)(word & ~3);
+    long by = 0;
+    for (int i = 0; i < noted && !_Py_IsImmortal(object); i++) {
+        by += notes[i].object == object ? notes[i].by : 0;
+    }
+    return by;
+}
+
+static PyObject *
+look_up(PyTypeObject *type, PyObject *name)
+{
+    struct type_cache *cache = &_PyInterpreterState_GET()->types.type_cache;
+    size_t place = (type->tp_version_tag ^ (unsigned int)((Py_ssize_t)name >> 3)) & ((1 << MCACHE_SIZE_EXP) - 1);
+    PyObject *before = cache->hashtable[place].name, *found = _PyType_Lookup(type, name);
+    if (cache->hashtable[place].name != before) {
+        note(before, -1);
+        note(cache->hashtable[place].name, 1);
+    }
+    return found;
+}
 
 long
 guest_known_word(long which)
@@ -431,7 +472,7 @@ guest_known_word(long which)
                          (PyObject *)&PyCFunction_Type, functions->len, functions->isinstance,
                          _PyType_Lookup(&PyDict_Type, &_Py_ID(get)), functions->list_append,
                          (PyObject *)_PyFunction_Vectorcall, (PyObject *)&PyGen_Type, (PyObject *)&PyCoro_Type,
-                         PyDict_GetItemString(builtins, "next")};
+                         PyDict_GetItemString(builtins, "next"), (PyObject *)evaluate, (PyObject *)&owner->interp->eval_frame};
     return which < 2 || which >= 5 ? (long)known[which] : (long)PyStackRef_FromPyObjectSteal(known[which]).bits;
 }
 
@@ -486,6 +527,7 @@ guest_add_total(long delta)
 void
 guest_retain_counted(long word)
 {
+    note((PyObject *)word, 1);
     Py_INCREF((PyObject *)word);
 }
 
@@ -624,7 +666,7 @@ long
 guest_special(long word, long which)
 {
     PyTypeObject *type = (PyTypeObject *)word;
-    PyObject *found = _PyType_Lookup(type, which ? &_Py_ID(__setitem__) : &_Py_ID(__getitem__));
+    PyObject *found = look_up(type, which ? &_Py_ID(__setitem__) : &_Py_ID(__getitem__));
     return found != NULL && PyFunction_Check(found) ? (long)found : 0;
 }
 
@@ -702,7 +744,7 @@ guest_constructor(long word)
     if (type->tp_new != PyBaseObject_Type.tp_new || type->tp_alloc != PyType_GenericAlloc || !PyType_HasFeature(type, Py_TPFLAGS_HEAPTYPE)) {
         return 0;
     }
-    PyObject *init = _PyType_Lookup(type, &_Py_ID(__init__));
+    PyObject *init = look_up(type, &_Py_ID(__init__));
     return init != NULL && PyFunction_Check(init) ? (long)init : 0;
 }
 
@@ -828,7 +870,7 @@ static Member
 member_of(PyTypeObject *type, PyObject *name)
 {
     Member member = {.kind = OTHER, .settable = type->tp_setattro == PyObject_GenericSetAttr};
-    PyObject *found = _PyType_Lookup(type, name);
+    PyObject *found = look_up(type, name);
     if (type->tp_getattro != PyObject_GenericGetAttr ||
         (found != NULL && !_PyType_HasFeature(Py_TYPE(found), Py_TPFLAGS_IMMUTABLETYPE))) {
         return member;
