@@ -95,9 +95,12 @@ def is_monitored(code):
     return False
 
 
+def guest_evaluates():
+    return load(known.evaluator_place, 0) == known.evaluator
+
+
 def may_enter(code, tstate):
-    return (load(known.evaluator_place, 0) == known.evaluator and not is_monitored(code) and
-            load_thread_int(tstate, layout['RECURSION']) > 1)
+    return guest_evaluates() and not is_monitored(code) and load_thread_int(tstate, layout['RECURSION']) > 1
 
 
 def fits(code, tstate):

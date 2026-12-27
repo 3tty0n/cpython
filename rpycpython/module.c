@@ -232,13 +232,16 @@ evaluate_in_host(PyThreadState *tstate, _PyInterpreterFrame *frame, int throwfla
     return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
 }
 
+static PyObject *evaluate(PyThreadState *tstate, _PyInterpreterFrame *frame, int throwflag);
+
 static void
 replace_consumer(_PyInterpreterFrame *frame, int has_names, int given)
 {
     _PyStackRef *arguments = frame->stackpointer - has_names - given;
     PyObject *names = has_names ? PyStackRef_AsPyObjectBorrow(frame->stackpointer[-1]) : NULL;
     int positional = given - (has_names ? (int)PyTuple_GET_SIZE(names) : 0);
-    if (positional == 0 || _PyFrame_GetCode(frame)->co_flags & CO_NO_MONITORING_EVENTS) {
+    if (positional == 0 || _PyFrame_GetCode(frame)->co_flags & CO_NO_MONITORING_EVENTS ||
+        _PyInterpreterState_GET()->eval_frame != evaluate) {
         return;
     }
     uint32_t version = version_of_callback(PyStackRef_AsPyObjectBorrow(arguments[0]), names, arguments + positional);

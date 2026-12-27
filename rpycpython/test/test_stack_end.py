@@ -33,8 +33,7 @@ def stack_words():
     if not place:
         return None
     start, size = base + int(place[0][0], 16), int(place[0][1], 16)
-    of_compiled_code = [start + 4 * WORD] if size > 4 * WORD else []
-    return Limit(start + WORD, *of_compiled_code), ctypes.c_byte.from_address(start + 2 * WORD)
+    return Limit(start + WORD, *range(start + 4 * WORD, start + size, WORD)), ctypes.c_byte.from_address(start + 2 * WORD)
 
 
 def work(n):

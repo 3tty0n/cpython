@@ -6,8 +6,8 @@ from rpython.rtyper.tool import rffi_platform
 from rpycpython.border import close, discard, reach_host, show_line
 from rpycpython.codes import codes
 from rpycpython.described import argument_binding
-from rpycpython.described.function_calls import (activation_of, allow_levels, begins_chunk, call, enter_frame, interpret_from, is_seen,
-                                                 may_enter, outlive, pop_frame, push_result, release, words_of)
+from rpycpython.described.function_calls import (activation_of, allow_levels, begins_chunk, call, enter_frame, guest_evaluates,
+                                                 interpret_from, is_seen, may_enter, outlive, pop_frame, push_result, release, words_of)
 from rpycpython.described.function_calls import layout as calls
 from rpycpython.groups import DECLINED, LEFT, group, numbers, returned_to
 from rpycpython.held import EMPTY, Ref
@@ -199,7 +199,7 @@ def call_consumer(held, code, tstate, pc, oparg):
     if jit.isconstant(callee) and consumers.find(callee) == 0:
         return DECLINED
     items = held.peek(oparg)
-    if not is_generator(items):
+    if not is_generator(items) or not guest_evaluates():
         return DECLINED
     callee = fixed(callee) if load_fixed(callee, objects['TYPE']) != known.function_type else 0
     if callee == 0 or consumers.find(callee) == 0:

@@ -230,7 +230,7 @@ class ToolsTest(unittest.TestCase):
 
 
 CALLS = ['f(i)', 'f(i, b=2)', 'f(*(i,))', 'box.item', 'box[i]', 'box[i] = i', 'Box(i)', 'box.get(i)', 'for x in g(i): pass', 'next(g(i))',
-         'sum(x for x in (i,))']
+         'sum(x for x in (i,))', 'list(g(i))', 'max(g(i), key=f)']
 INSTALLED = '''
 class Box:
     def __init__(self, v=1): self.v = v
