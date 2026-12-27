@@ -312,7 +312,7 @@ def outlive(value):
 
 @jit.unroll_safe
 def words_of(held, code):
-    words = [held.local_word(i) for i in range(code.locals)]
+    words = [held.local_word(i) for i in range(code.locals - 1, -1, -1)]
     words.append(load_frame(held.frame, layout['FUNCTION']))
     return words
 

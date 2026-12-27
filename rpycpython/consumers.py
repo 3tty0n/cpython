@@ -6,6 +6,7 @@ def any(items, /):
     for item in items:
         if item:
             return True
+        del item
     return False
 
 
@@ -13,6 +14,7 @@ def all(items, /):
     for item in items:
         if not item:
             return False
+        del item
     return True
 
 
@@ -25,11 +27,19 @@ def as_tuple(items, /):
 
 
 def as_set(items, /):
-    return {item for item in items}
+    made = set()
+    for item in items:
+        made.add(item)
+        del item
+    return made
 
 
 def as_frozenset(items, /):
-    return frozenset({item for item in items})
+    made = set()
+    for item in items:
+        made.add(item)
+        del item
+    return frozenset(made)
 
 
 def join(text, items, /):
@@ -51,12 +61,14 @@ def max(items, /, *, key=None, default=MISSING):
         for item in items:
             if item > best:
                 best = item
+            del item
         return best
     value = key(best)
     for item in items:
         other = key(item)
         if other > value:
-            best, value = item, other
+            value, best = other, item
+        del item, other
     return best
 
 
@@ -70,12 +82,14 @@ def min(items, /, *, key=None, default=MISSING):
         for item in items:
             if item < best:
                 best = item
+            del item
         return best
     value = key(best)
     for item in items:
         other = key(item)
         if other < value:
-            best, value = item, other
+            value, best = other, item
+        del item, other
     return best
 
 
@@ -94,6 +108,7 @@ def sum(items, /, start=0):
                     total = total + 1
             else:
                 total = total + item
+                del item
                 break
         else:
             return total
@@ -106,6 +121,7 @@ def sum(items, /, start=0):
                 item = float(item)
             elif type(item) is not float:
                 total = (total + lost if lost - lost == 0.0 != lost else total) + item
+                del item
                 break
             next = total + item
             if (total if total > 0.0 else -total) >= (item if item > 0.0 else -item):
@@ -119,6 +135,7 @@ def sum(items, /, start=0):
         return host_sum(items, total)
     for item in items:
         total = total + item
+        del item
     return total
 
 
