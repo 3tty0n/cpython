@@ -31,6 +31,19 @@
 #define IS_JIT_TRACING() 0
 #define STOP_TRACING() ((void)0)
 
+#ifdef Py_DEBUG
+static inline _Py_CODEUNIT
+consumer_unit(PyCodeObject *code, int i)
+{
+    _Py_CODEUNIT unit = _Py_GetBaseCodeUnit(code, i);
+    if (unit.op.code == CALL) {
+        unit.op.code = FOR_ITER;
+    }
+    return unit;
+}
+#define _Py_GetBaseCodeUnit consumer_unit
+#endif
+
 #define UNREACHED() __builtin_trap()
 #define DISPATCH_SAME_OPARG() return instruction_funcptr_handler_table[next_instr->op.code](frame, stack_pointer, tstate, next_instr, oparg)
 #define DISPATCH_GOTO() UNREACHED()
@@ -54,6 +67,12 @@ typedef _Py_CODEUNIT *(*py_tail_call_funcptr)(PARAMS);
         int now = ((_Py_CODEUNIT *)next_instr)->op.code; \
         COUNT(_PyOpcode_Deopt[now] == name ? now : name); \
         begin((_PyInterpreterFrame *)frame); \
+        if (!HOST_GENERATORS && name == CALL_KW) { \
+            replace_consumer((_PyInterpreterFrame *)frame, 1, (int)oparg); \
+        } \
+        if (name == RESUME) { \
+            skip_instrumentation(_PyFrame_GetCode((_PyInterpreterFrame *)frame), (PyThreadState *)tstate); \
+        } \
         return (long)(SPECIALISED_BODIES && _PyOpcode_Deopt[now] == name ? instruction_funcptr_handler_table[now] : _TAIL_CALL_##name)( \
             (_PyInterpreterFrame *)frame, _PyFrame_GetStackPointer((_PyInterpreterFrame *)frame), \
             (PyThreadState *)tstate, (_Py_CODEUNIT *)next_instr, (int)oparg); \
@@ -106,6 +125,9 @@ is_monitored(_PyInterpreterFrame *frame)
 }
 
 static void make_way(void);
+static void skip_instrumentation(PyCodeObject *code, PyThreadState *tstate);
+static PyObject *evaluate_in_host(PyThreadState *tstate, _PyInterpreterFrame *frame, int throwflag);
+static void replace_consumer(_PyInterpreterFrame *frame, int has_names, int given);
 
 static void
 hand_over(_PyInterpreterFrame *frame, PyThreadState *tstate)
@@ -113,7 +135,7 @@ hand_over(_PyInterpreterFrame *frame, PyThreadState *tstate)
     _PyInterpreterFrame *caller = frame->previous;
     _Py_LeaveRecursiveCallPy(tstate);
     tstate->current_frame = caller->owner == FRAME_OWNED_BY_INTERPRETER ? caller->previous : caller;
-    PyObject *result = _PyEval_EvalFrameDefault(tstate, frame, _PyErr_Occurred(tstate) != NULL);
+    PyObject *result = evaluate_in_host(tstate, frame, _PyErr_Occurred(tstate) != NULL);
     tstate->current_frame = caller;
     if (result != NULL) {
         *caller->stackpointer++ = PyStackRef_FromPyObjectSteal(result);
@@ -147,3 +169,4 @@ next_instruction(_PyInterpreterFrame *frame, _PyStackRef *stack_pointer, PyThrea
 #include "../Python/opcode_targets.h"
 #undef PyObject
 #include "../Python/generated_cases.c.h"
+#undef _Py_GetBaseCodeUnit

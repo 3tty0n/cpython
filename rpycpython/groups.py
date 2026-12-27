@@ -2,8 +2,12 @@ from rpycpython.host import opcodes
 from rpycpython.options import described
 
 numbers = dict(opcodes)
-DECLINED, RETURNED, LEFT = -1, -2, -3
+DECLINED, LEFT, RETURNED = -1, -2, -3
 shortcuts = []
+
+
+def returned_to(pc):
+    return RETURNED - pc
 
 
 def group(name):

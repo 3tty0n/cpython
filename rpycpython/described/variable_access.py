@@ -121,7 +121,7 @@ def push_null(held, code, tstate, pc, oparg):
 def store_fast(held, code, tstate, pc, oparg):
     old = held.local_word(oparg)
     held.set_local(oparg, held.pop())
-    discard(held, code.at(pc), old)
+    discard(held, code, pc, old)
     return pc
 
 
@@ -138,11 +138,11 @@ def store_fast_twice(held, code, tstate, pc, oparg):
     return store_fast(held, code, tstate, pc, oparg & 15)
 
 
-@describes('POP_TOP')
+@describes('POP_TOP', 'END_FOR')
 def pop_top(held, code, tstate, pc, oparg):
     value = held.pop()
     if isinstance(value, Ref):
-        discard(held, code.at(pc), value.word)
+        discard(held, code, pc, value.word)
     return pc
 
 

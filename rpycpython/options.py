@@ -1,7 +1,7 @@
 from rpython.config.translationoption import get_translation_config
 
 GROUPS = ['variable_access', 'control_flow', 'primitive_operations', 'iteration_protocol', 'name_resolution', 'member_lookup',
-          'function_calls', 'data_structures', 'builtin_functions']
+          'function_calls', 'data_structures', 'builtin_functions', 'argument_binding', 'implicit_calls', 'generators']
 
 options = get_translation_config().guest
 if options.host is None:

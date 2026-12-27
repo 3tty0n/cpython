@@ -13,7 +13,7 @@ from rpycpython.numbers import layout as objects, leaf, owned, retain_counted
 from rpycpython.raw import fixed, load, load_int, store
 
 describes = group('member_lookup')
-OTHER, FIELD, SLOT, METHOD, ATTRIBUTE = range(5)
+OTHER, FIELD, SLOT, METHOD, ATTRIBUTE, PROPERTY = range(6)
 ALWAYS_TRUE, BY_IDENTITY = 1, 2
 host_protocols = leaf('protocols', [lltype.Signed])
 host_member = functions('guest_member', [lltype.Signed] * 2, lltype.Signed, raises=False)
@@ -72,7 +72,7 @@ def always_true(held, code, tstate, pc, oparg):
         return DECLINED
     held.pop()
     held.push(truth(True))
-    close(held, code.at(pc), value)
+    close(held, code, pc, value)
     return pc + 3
 
 
@@ -87,8 +87,8 @@ def compare_identity(held, code, tstate, pc, oparg):
     held.pop()
     held.pop()
     held.push(truth(same == (oparg >> 5 == EQUAL)))
-    close(held, code.at(pc), right)
-    close(held, code.at(pc), left)
+    close(held, code, pc, right)
+    close(held, code, pc, left)
     return pc + 1
 
 
@@ -116,7 +116,7 @@ def load_attr(held, code, tstate, pc, oparg):
         return DECLINED
     address = owner.word & ~3
     member = member_of(address, name_of(code, oparg >> 1))
-    if member is None:
+    if member is None or member.kind == PROPERTY:
         return DECLINED
     if member.kind == METHOD:
         if oparg & 1 == 0:
@@ -130,7 +130,7 @@ def load_attr(held, code, tstate, pc, oparg):
     held.put(1, Ref(owned(found | 1)))
     if oparg & 1:
         held.push(Ref(1))
-    discard(held, code.at(pc), owner.word)
+    discard(held, code, pc, owner.word)
     return pc + 9
 
 
@@ -149,8 +149,8 @@ def store_attr(held, code, tstate, pc, oparg):
     held.pop()
     held.pop()
     if old != 0:
-        discard_object(held, code.at(pc), old)
+        discard_object(held, code, pc, old)
     elif member.kind == FIELD:
         order(address + 8 * member.values, member.offset - member.values - layout['VALUES'])
-    discard(held, code.at(pc), owner.word)
+    discard(held, code, pc, owner.word)
     return pc + 4

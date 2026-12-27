@@ -70,8 +70,8 @@ def subscript(held, code, tstate, pc, oparg):
         return DECLINED
     held.pop()
     held.put(1, Ref(owned(load(place, 0) | 1)))
-    close(held, code.at(pc), index)
-    close(held, code.at(pc), container)
+    close(held, code, pc, index)
+    close(held, code, pc, container)
     return pc + 5
 
 
@@ -86,9 +86,9 @@ def store_subscript(held, code, tstate, pc, oparg):
     store(place, 0, take(held, 3))
     for _ in range(3):
         held.pop()
-    close(held, code.at(pc), index)
-    discard_object(held, code.at(pc), old)
-    close(held, code.at(pc), container)
+    close(held, code, pc, index)
+    discard_object(held, code, pc, old)
+    close(held, code, pc, container)
     return pc + 1
 
 
@@ -105,7 +105,7 @@ def unpack_sequence(held, code, tstate, pc, oparg):
     held.pop()
     for i in range(oparg - 1, -1, -1):
         held.push(Ref(owned(load(items, i) | 1)))
-    discard(held, code.at(pc), sequence.word)
+    discard(held, code, pc, sequence.word)
     return pc + 1
 
 

@@ -70,5 +70,5 @@ def pop_iter(held, code, tstate, pc, oparg):
         return DECLINED
     held.pop()
     held.pop()
-    discard(held, code.at(pc), iterator.word)
+    discard(held, code, pc, iterator.word)
     return pc

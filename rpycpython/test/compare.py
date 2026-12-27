@@ -1,6 +1,6 @@
 import collections
 import concurrent.futures
-import importlib
+import importlib.util
 import io
 import json
 import os
@@ -17,6 +17,10 @@ EAGER = 'threshold=30,function_threshold=40,trace_eagerness=5'
 MODES = {'host': None, 'guest': '', 'eager': EAGER}
 
 
+def full_name(name):
+    return 'test.' + name.removeprefix('test.')
+
+
 def run_module(mode, name):
     warnings.simplefilter('ignore')
     support.use_resources = {}
@@ -26,7 +30,7 @@ def run_module(mode, name):
             rpycpython.set_param(MODES[mode])
         rpycpython.enable(True)
     try:
-        suite = unittest.defaultTestLoader.loadTestsFromModule(importlib.import_module('test.' + name.removeprefix('test.')))
+        suite = unittest.defaultTestLoader.loadTestsFromModule(importlib.import_module(full_name(name)))
     except unittest.SkipTest:
         suite = unittest.TestSuite()
     result = unittest.TextTestRunner(stream=io.StringIO(), verbosity=0).run(suite)
@@ -43,9 +47,10 @@ def run_child(mode, name):
         try:
             child = subprocess.run(command, capture_output=True, stdin=subprocess.DEVNULL, cwd=place, timeout=1200)
         except subprocess.TimeoutExpired:
-            return None
+            return None, 'timeout'
     lines = [line for line in child.stdout.splitlines() if line.startswith(b'[')]
-    return json.loads(lines[-1]) if child.returncode == 0 and lines else None
+    result = json.loads(lines[-1]) if child.returncode == 0 and lines else None
+    return result, '\n'.join(['exit %d' % child.returncode] + child.stderr.decode(errors='replace').splitlines()[-5:])
 
 
 def compare(name, modes):
@@ -54,13 +59,18 @@ def compare(name, modes):
 
 def main(jobs, modes, names):
     names = names or findtests()
+    missing = [name for name in names if importlib.util.find_spec(full_name(name)) is None]
+    if missing:
+        sys.exit('error: no such module: ' + ' '.join(missing))
     modes = ['host'] + modes.split(',')
     total = collections.Counter()
     crashed = 0
     with concurrent.futures.ThreadPoolExecutor(int(jobs)) as pool:
         for name, results in pool.map(lambda name: compare(name, modes), names):
-            host = results[0]
-            for mode, result in zip(modes[1:], results[1:]):
+            host, said = results[0]
+            if host is None:
+                print(name, 'host', said)
+            for mode, (result, _) in zip(modes[1:], results[1:]):
                 if result is None or host is None:
                     crashed += 1
                     print(name, mode, 'crashed' if host else 'crashed in the host too')

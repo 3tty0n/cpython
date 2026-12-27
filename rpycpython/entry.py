@@ -4,15 +4,14 @@ from rpython.rlib.directentry import enter
 from rpython.rlib.entrypoint import entrypoint_lowlevel
 from rpython.rlib.hoststubs import Envelope
 from rpython.rlib.rstackovf import NotStarted
-from rpython.rtyper.lltypesystem import rffi
+from rpython.rtyper.lltypesystem import lltype, rffi
 
 from rpycpython.codes import Code, codes, version_of
-from rpycpython.described.function_calls import activation_of
 from rpycpython.described.name_resolution import changed
-from rpycpython.held import Fresh, Ref
-from rpycpython.host import opcodes, stubs
-from rpycpython.interp import interpret
+from rpycpython.host import functions, here, opcodes, stubs
+from rpycpython.interp import run
 from rpycpython.numbers import known
+from rpycpython.options import described
 
 
 numbers = [number for name, number in opcodes]
@@ -40,21 +39,17 @@ def adopt(address, text, length):
 def evaluate(version, frame, tstate, next_instr):
     code = codes.find(version)
     assert code is not None
-    held = activation_of(frame, code)
-    held.sync()
     pc = (next_instr - code.start) >> 1
-    result = enter(code.entry, interpret, code, tstate, pc, held)
-    if result is None:
-        return 0
-    if isinstance(result, Ref):
-        return result.word
-    assert isinstance(result, Fresh)
-    return result.box(1)
+    return enter(code.entry, run, pc, code, frame, tstate)
 
 
 def set_param(text):
     jit.set_user_param(None, rffi.charp2str(text))
     return 0
+
+
+consumers = here.join('consumers.py').read()
+learn_consumers = functions('guest_learn_consumers', [rffi.CCHARP], lltype.Void, raises=False)
 
 
 def nothing(e):
@@ -80,6 +75,9 @@ installs = [
 def start():
     for install in installs:
         install()
+    if 'generators' in described:
+        with rffi.scoped_str2charp(consumers) as source:
+            learn_consumers(source)
 
 
 def entry_point(argv):

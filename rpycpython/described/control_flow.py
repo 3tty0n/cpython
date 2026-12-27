@@ -47,7 +47,7 @@ def branch_on_none(held, code, pc, oparg, wanted):
     value = held.pop()
     is_none = isinstance(value, Ref) and value.word | 1 == known.none
     if isinstance(value, Ref) and not is_none:
-        discard(held, code.at(pc), value.word)
+        discard(held, code, pc, value.word)
     return branch(code, pc, oparg, is_none == wanted)
 
 
@@ -73,6 +73,11 @@ def jump_backward(held, code, tstate, pc, oparg):
     return pc + 1 - oparg
 
 
+@describes('JUMP_BACKWARD_NO_INTERRUPT')
+def jump_backward_without_interrupt(held, code, tstate, pc, oparg):
+    return pc - oparg
+
+
 @describes('IS_OP')
 def is_op(held, code, tstate, pc, oparg):
     left, right = held.peek(2), held.peek(1)
@@ -82,8 +87,8 @@ def is_op(held, code, tstate, pc, oparg):
     held.pop()
     held.pop()
     held.push(truth(same != (oparg != 0)))
-    close(held, code.at(pc), right)
-    close(held, code.at(pc), left)
+    close(held, code, pc, right)
+    close(held, code, pc, left)
     return pc
 
 
