@@ -8,7 +8,7 @@ from rpycpython.described.function_calls import accepts, code_of, is_monitored, 
 from rpycpython.described.member_lookup import PROPERTY, member_of
 from rpycpython.described.primitive_operations import SUBSCRIPT
 from rpycpython.groups import DECLINED, group, returned_to
-from rpycpython.held import EMPTY, Ref
+from rpycpython.held import Ref
 from rpycpython.host import functions
 from rpycpython.numbers import layout as objects, leaf, owned, retain_counted
 from rpycpython.raw import fixed, load, load_int
@@ -57,13 +57,8 @@ def get_item(held, code, tstate, pc, oparg):
     return push_result(held, code, pc + 5, result)
 
 
-def lend(held, n):
-    held.settle(n)
-    value = held.peek(n)
-    if isinstance(value, Ref):
-        return Ref(owned(value.word | 1), value.content)
-    held.put(n, Ref(EMPTY))
-    return value
+def lent(value):
+    return Ref(owned(value.word | 1), value.content) if isinstance(value, Ref) else value
 
 
 @describes('STORE_SUBSCR')
@@ -73,14 +68,15 @@ def set_item(held, code, tstate, pc, oparg):
     called = code_of(function)
     if not accepts(function, called, 3, tstate):
         return DECLINED
-    result = run(held, code, tstate, pc, owned(function | 1), called, [lend(held, 2), lend(held, 1), lend(held, 3)])
+    value, container, key = take_arguments(held, 3, 3)
+    result = run(held, code, tstate, pc, owned(function | 1), called, [lent(container), lent(key), lent(value)])
     if result is None:
         forget(held.frame)
-        return returned_to(pc + 1)
-    close(held, code, pc, result)
-    for _ in range(3):
-        close(held, code, pc, held.pop())
-    if is_monitored(code):
+    else:
+        close(held, code, pc, result)
+    for argument in [key, container, value]:
+        close(held, code, pc, argument)
+    if result is None or is_monitored(code):
         held.complete()
         return returned_to(pc + 1)
     return pc + 1

@@ -633,9 +633,9 @@ guest_forget(long frame_word)
 {
     _PyInterpreterFrame *frame = (_PyInterpreterFrame *)frame_word;
     begin(frame);
-    for (int i = 0; i < 4 && !PyErr_Occurred(); i++) {
-        _PyStackRef word = *--frame->stackpointer;
-        PyStackRef_XCLOSE(word);
+    if (!PyErr_Occurred()) {
+        _PyStackRef result = *--frame->stackpointer;
+        PyStackRef_CLOSE(result);
     }
 }
 
