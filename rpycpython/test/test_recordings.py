@@ -47,6 +47,36 @@ def change(i):
     Box.tag = i
     defaults.__defaults__ = (i,)
     named.__kwdefaults__ = {'b': i}
+def count(n):
+    i = 0
+    while i < n: yield i; i += 1
+def outer(n): r = yield from count(n); yield r
+def fresh(l):
+    for y in l:
+        y = [y]
+        if y: yield y
+def stopping(n):
+    yield n
+    if n > 2: raise Stop
+    return n
+def keeps(n):
+    try: yield n; yield n + 1
+    finally: keeps.log = n
+def under(n):
+    try: 1 / 0
+    except ZeroDivisionError: yield repr(sys.exception()); yield n
+def takes(n):
+    while True: n = (yield n) or 0
+def tail(f):
+    try: return f()
+    except Exception as e:
+        t = e.__traceback__; r = [type(e).__name__]
+        while t: r.append((t.tb_frame.f_code.co_name, t.tb_lineno - t.tb_frame.f_code.co_firstlineno)); t = t.tb_next
+        return r
+def loop(g):
+    s = 0
+    for a in g: s = (a, s) if s == 0 else a
+    return s
 box, plain, never, pair, items = Box(), Plain(), Never(), (1, 2), [1, 2, 3]
 table, group, text = {1: 'one', 'x': 2, 2.5: 3}, {1, 'x'}, 'text'
 values = [1] * 7 + [2.5, 'x', None, (3, 4), box, 2 ** 70, True, never, [5]]
@@ -68,6 +98,20 @@ STATEMENTS = {
     'named': 's = (named(x), named(x, b=i))', 'wrong': 's = named(x, x)', 'rest': 's = (rest(), rest(x, i), rest(x, c=i))',
     'star': 's = (exact(*(x,)), rest(*pair, **{}), rest(*pair, **{"z": 1}))', 'closure': 's = nested(x)', 'fail': 's = box.fail(x)',
     'unbound': 'if i % 3 == 0: del k\n            s = k', 'swap': 'a, b = i, x\n            a, b = b, a\n            a = b = x\n            s = (a, b)',
+    'gen_for': 's = 0\n            for a in count(4): s += a', 'gen_nested': 's = 0\n            for a in outer(3): s = (a, 1)',
+    'gen_fresh': 's = 0\n            for a in fresh(items): s = a', 'gen_skip': 'g = fresh(items); s = []\n            for a in g: next(g, 0); s.append(a)',
+    'gen_next': 'g = count(2); s = (next(g), next(g, 7), next(g, 7), next(g, 7))', 'gen_stop': 'g = count(0); s = next(g)',
+    'gen_raise': 's = tail(lambda: loop(stopping(i % 5)))', 'gen_sum': 's = (sum(a for a in items), sum(count(5)), tail(lambda: sum(stopping(i % 5))))',
+    'gen_mixed_sum': 's = tail(lambda: sum(a for a in (1, x, 2)))', 'gen_max': 's = (max(a for a in items), min(count(3)), tail(lambda: max(a for a in (1, x))))',
+    'gen_any': 's = (any(a for a in values), all(a for a in items), any(count(1)))', 'gen_list': 's = (list(count(3)), tuple(fresh(pair)), set(count(3)))',
+    'gen_join': 's = ("-".join(str(a) for a in items), tail(lambda: "".join(a for a in ("a", x))))', 'gen_extend': 's = []; s.extend(fresh(items)); s = s[-1]',
+    'gen_sorted': 's = (sorted(-a for a in items), sorted(items, key=lambda a: -a), sorted((a for a in items), key=lambda a: a % 2))',
+    'gen_keyword': 's = (max(count(i % 3), default=9), max(count(3), key=lambda a: -a), sum(count(3), start=x) if type(x) is int else 0)',
+    'gen_close': 'g = keeps(i)\n            next(g); g.close(); s = (keeps.log, g.gi_frame)', 'gen_drop': 'g = keeps(i)\n            next(g); g = None; s = keeps.log',
+    'gen_break': 's = 0\n            for a in keeps(i): break\n            s = a', 'gen_handled': 's = (list(under(i)), repr(sys.exception()))',
+    'gen_send': 'g = takes(i); next(g); s = (g.send(x), next(g), g.gi_running, g.gi_suspended)', 'gen_throw': 'g = takes(i); next(g); s = tail(lambda: g.throw(Stop))',
+    'gen_both': 'g = count(6); s = 0\n            for a in g: s = (a, sum(b for b in (next(g, 0), a)))',
+    'gen_expression': 's = 0\n            for a in (b + i for b in items if b > 1): s = a', 'gen_kept': 'g = count(3); s = (sum(g), sum(g), g.gi_frame)',
     'chain': 's = 0 < i < 5', 'look': 's = look()', 'raises': 'raise Stop'}
 LOOPS = '''
 def step(i):
@@ -107,7 +151,7 @@ def changed(n):
 def program(name):
     statement = STATEMENTS[name]
     body = 'x = 1\n        ' + ('try: %s\n        except Exception: s = 0' % statement if '\n' not in statement and 'raise' in statement else
-                                statement.replace('\n    ', '\n')) if name not in ('missing', 'unpack', 'wrong', 'unbound') else 's = i'
+                                statement.replace('\n    ', '\n')) if name not in ('missing', 'unpack', 'wrong', 'unbound', 'gen_stop') else 's = i'
     text = LOOPS.replace('def step(i):\n    x = values[i %% len(values)]\n    %(statement)s\n    return s\n', '') % dict(statement=statement, body=body)
     return compile(SETUP + text, name, 'exec')
 
