@@ -4,6 +4,7 @@ from rpython.rtyper.lltypesystem import lltype
 from rpython.rtyper.tool import rffi_platform
 
 from rpycpython.border import close, discard, reach_host, show_line
+from rpycpython.check import check
 from rpycpython.codes import codes
 from rpycpython.described import argument_binding
 from rpycpython.described.function_calls import (activation_of, allow_levels, begins_chunk, call, enter_frame, guest_evaluates,
@@ -14,7 +15,7 @@ from rpycpython.held import EMPTY, Ref
 from rpycpython.host import functions, internals
 from rpycpython.host import layout as frames
 from rpycpython.numbers import allocation, drop, known, layout as objects, leaf, owned, retain_counted
-from rpycpython.options import described
+from rpycpython.options import described, options
 from rpycpython.raw import (fixed, load, load_constant, load_fixed, load_frame, load_int, load_state, load_thread, store_frame, store_state,
                             store_thread)
 
@@ -213,6 +214,8 @@ def call_consumer(held, code, tstate, pc, oparg):
         return DECLINED
     held.put(oparg + 2, Ref(owned(shim | 1)))
     drop(function.word)
+    if options.check:
+        check.before(held)
     allow_levels(tstate, 1)
     target = call(held, code, tstate, pc, oparg)
     if target == DECLINED:
