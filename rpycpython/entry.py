@@ -11,7 +11,7 @@ from rpycpython.described.name_resolution import changed
 from rpycpython.host import functions, here, opcodes, stubs
 from rpycpython.interp import run
 from rpycpython.numbers import known
-from rpycpython.options import described
+from rpycpython.options import described, options
 
 
 numbers = [number for name, number in opcodes]
@@ -62,6 +62,7 @@ def refused(e):
 
 
 failure = Envelope(report=refused, failed=1)
+witness = functions.witness
 installs = [
     stubs.callback('adopt', 'long code, str text, long length', 'long')(adopt),
     stubs.callback('drop', 'long version', 'void')(codes.end),
@@ -73,6 +74,8 @@ installs = [
 
 @entrypoint_lowlevel('main', [], c_name='guest_start')
 def start():
+    if options.check:
+        witness.enable()
     for install in installs:
         install()
     if 'generators' in described:

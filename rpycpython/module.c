@@ -18,6 +18,7 @@ extern long (*guest_set_param)(const char *text);
 enum {NOT_STARTED = 1};
 extern void (*guest_changed)(long scope, long name);
 
+static PyInterpreterState *home;
 static PyThreadState *owner;
 static long guest_frames, host_frames, handed_over;
 
@@ -277,10 +278,9 @@ guest_returned(long frame_word, long tstate_word, long next_instr)
 {
     _PyInterpreterFrame *frame = (_PyInterpreterFrame *)frame_word;
     PyThreadState *tstate = (PyThreadState *)tstate_word;
-    begin(frame);
     _PyStackRef *stack_pointer = _PyFrame_GetStackPointer(frame);
     return (long)(_PyErr_Occurred(tstate) ? failed(frame, stack_pointer, frame->instr_ptr, FAILED_error) :
-                  next_instruction(frame, stack_pointer, tstate, (_Py_CODEUNIT *)next_instr));
+                  next_instruction(frame, stack_pointer, tstate, (_Py_CODEUNIT *)next_instr, frame));
 }
 
 static inline void
@@ -314,29 +314,31 @@ choose_code(PyThreadState *tstate, _PyInterpreterFrame *frame)
         make_way();
         return 0;
     }
-    return tstate == owner && is_taken(_PyFrame_GetCode(frame)) ? code_of(_PyFrame_GetCode(frame)) : 0;
+    return (IN_EVERY_THREAD ? tstate->interp == home : tstate == owner) && is_taken(_PyFrame_GetCode(frame)) ? code_of(_PyFrame_GetCode(frame)) : 0;
 }
+
+static void install(int guest);
+static int choose(void *unused);
 
 static void
 run(long code, PyThreadState *tstate, _PyInterpreterFrame *frame)
 {
     guest_frames++;
     int unseen = (_PyFrame_GetCode(frame)->co_flags & CO_NO_MONITORING_EVENTS) != 0;
-    Activation here = {.outer = running, .frame = frame};
-    running = &here;
     _PyInterpreterFrame *caller = frame->previous;
     tstate->current_frame = frame;
     tstate->py_recursion_remaining += unseen;
-    long next_instr = (long)label_start_frame(frame, NULL, tstate, NULL, 0, 1);
+    long next_instr = (long)label_start_frame(frame, NULL, tstate, NULL, 0, frame, 1);
     long result = next_instr == 0 || next_instr & 1 ? 0 : guest_evaluate(code, (long)frame, (long)tstate, next_instr);
     if (result == NOT_STARTED) {
+        install(0);
         guest_hand_over((long)frame, (long)tstate);
+        choose(NULL);
     }
     else if (result != 0) {
         *caller->stackpointer++ = (_PyStackRef){.bits = (uintptr_t)result};
     }
     tstate->py_recursion_remaining -= unseen;
-    running = here.outer;
     tstate->current_frame = caller;
 }
 
@@ -371,7 +373,7 @@ evaluate(PyThreadState *tstate, _PyInterpreterFrame *frame, int throwflag)
 }
 
 static _Py_CODEUNIT *
-run_callee(_PyInterpreterFrame *callee, PyThreadState *tstate)
+run_callee(_PyInterpreterFrame *callee, PyThreadState *tstate, _PyInterpreterFrame *entered)
 {
     _PyInterpreterFrame *caller = callee->previous;
     long code = tstate->interp->eval_frame == evaluate ? choose_code(tstate, callee) : 0;
@@ -390,7 +392,7 @@ run_callee(_PyInterpreterFrame *callee, PyThreadState *tstate)
     else {
         run(code, tstate, callee);
     }
-    if (caller != running->frame) {
+    if (caller != entered) {
         _PyInterpreterFrame *constructor = caller;
         caller = constructor->previous;
         constructor->instr_ptr += constructor->return_offset;
@@ -400,19 +402,20 @@ run_callee(_PyInterpreterFrame *callee, PyThreadState *tstate)
     if (_PyErr_Occurred(tstate)) {
         return failed(caller, stack_pointer, caller->instr_ptr, FAILED_error);
     }
-    return next_instruction(caller, stack_pointer, tstate, caller->instr_ptr + caller->return_offset);
+    return next_instruction(caller, stack_pointer, tstate, caller->instr_ptr + caller->return_offset, entered);
 }
 
 long
-guest_unwind(long frame_word, long tstate, long next_instr)
+guest_unwind(long frame_word, long tstate, long failure)
 {
     _PyInterpreterFrame *frame = (_PyInterpreterFrame *)frame_word;
-    begin(frame);
-    _PyStackRef *stack_pointer = running->failed < FAILED_exception_unwind ? _PyFrame_GetStackPointer(frame) : frame->stackpointer;
+    long failed = failure >> LABEL_SHIFT;
+    _Py_CODEUNIT *next_instr = (_Py_CODEUNIT *)(failure & ((1L << LABEL_SHIFT) - 2));
+    _PyStackRef *stack_pointer = failed < FAILED_exception_unwind ? _PyFrame_GetStackPointer(frame) : frame->stackpointer;
     _Py_CODEUNIT *next = NULL;
 #define UNWIND(name) \
-    if (running->failed == FAILED_##name) { \
-        next = label_##name(frame, stack_pointer, (PyThreadState *)tstate, (_Py_CODEUNIT *)next_instr, 0, 1); \
+    if (failed == FAILED_##name) { \
+        next = label_##name(frame, stack_pointer, (PyThreadState *)tstate, next_instr, 0, frame, 1); \
     } \
     else
     LABELS(UNWIND) {}
@@ -475,7 +478,7 @@ guest_known_word(long which)
                          (PyObject *)&PyCFunction_Type, functions->len, functions->isinstance,
                          _PyType_Lookup(&PyDict_Type, &_Py_ID(get)), functions->list_append,
                          (PyObject *)_PyFunction_Vectorcall, (PyObject *)&PyGen_Type, (PyObject *)&PyCoro_Type,
-                         PyDict_GetItemString(builtins, "next"), (PyObject *)evaluate, (PyObject *)&owner->interp->eval_frame};
+                         PyDict_GetItemString(builtins, "next"), (PyObject *)evaluate, (PyObject *)&home->eval_frame};
     return which < 2 || which >= 5 ? (long)known[which] : (long)PyStackRef_FromPyObjectSteal(known[which]).bits;
 }
 
@@ -677,7 +680,6 @@ void
 guest_forget(long frame_word)
 {
     _PyInterpreterFrame *frame = (_PyInterpreterFrame *)frame_word;
-    begin(frame);
     if (!PyErr_Occurred()) {
         _PyStackRef result = *--frame->stackpointer;
         PyStackRef_CLOSE(result);
@@ -836,7 +838,6 @@ void
 guest_constructed(long frame_word, long made)
 {
     _PyInterpreterFrame *frame = (_PyInterpreterFrame *)frame_word;
-    begin(frame);
     if (!PyErr_Occurred()) {
         _PyStackRef result = *--frame->stackpointer;
         if (PyStackRef_IsNone(result)) {
@@ -860,7 +861,6 @@ guest_same_text(long a, long b)
 void
 guest_dispose(long word)
 {
-    begin(_PyThreadState_GET()->current_frame);
     Py_DECREF((PyObject *)word);
 }
 
@@ -977,7 +977,7 @@ guest_report(long op)
 {
     violations++;
     fprintf(stderr, "check: a declined shortcut changed something: %s in %s\n", _PyOpcode_OpName[op],
-            PyUnicode_AsUTF8(_PyFrame_GetCode(running->frame)->co_qualname));
+            PyUnicode_AsUTF8(_PyFrame_GetCode(_PyThreadState_GET()->current_frame)->co_qualname));
 }
 
 static int wanted;
@@ -998,17 +998,17 @@ is_watched(PyInterpreterState *interp)
 static void
 install(int guest)
 {
-    _PyFrameEvalFunction now = _PyInterpreterState_GetEvalFrameFunc(owner->interp);
+    _PyFrameEvalFunction now = _PyInterpreterState_GetEvalFrameFunc(home);
     if (now == evaluate || now == _PyEval_EvalFrameDefault) {
-        _PyInterpreterState_SetEvalFrameFunc(owner->interp, guest ? evaluate : _PyEval_EvalFrameDefault);
-        _PyInterpreterState_SetEvalFrameAllowSpecialization(owner->interp, guest);
+        _PyInterpreterState_SetEvalFrameFunc(home, guest ? evaluate : _PyEval_EvalFrameDefault);
+        _PyInterpreterState_SetEvalFrameAllowSpecialization(home, guest);
     }
 }
 
 static int
 choose(void *unused)
 {
-    install(wanted && !is_watched(owner->interp));
+    install(wanted && !is_watched(home));
     return 0;
 }
 
@@ -1026,7 +1026,7 @@ static void
 make_way(void)
 {
     static int hears;
-    if (!is_watched(owner->interp)) {
+    if (!is_watched(home)) {
         return;
     }
     install(0);
@@ -1128,6 +1128,7 @@ PyInit_rpycpython(void)
         return NULL;
     }
     owner = PyThreadState_Get();
+    home = owner->interp;
     shims = PyDict_New();
     if (shims == NULL || PyCode_AddWatcher(code_dies) < 0) {
         return NULL;

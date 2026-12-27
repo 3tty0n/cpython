@@ -45,28 +45,27 @@ consumer_unit(PyCodeObject *code, int i)
 #endif
 
 #define UNREACHED() __builtin_trap()
-#define DISPATCH_SAME_OPARG() return instruction_funcptr_handler_table[next_instr->op.code](frame, stack_pointer, tstate, next_instr, oparg)
+#define DISPATCH_SAME_OPARG() return instruction_funcptr_handler_table[next_instr->op.code](frame, stack_pointer, tstate, next_instr, oparg, entered)
 #define DISPATCH_GOTO() UNREACHED()
 #define DISPATCH_GOTO_NON_TRACING() UNREACHED()
 #define DISPATCH_INLINED(callee) \
     _PyFrame_SetStackPointer(frame, stack_pointer); \
-    return run_callee(callee, tstate)
-#define JUMP_TO_PREDICTED(name) return _TAIL_CALL_##name(frame, stack_pointer, tstate, this_instr, oparg)
+    return run_callee(callee, tstate, entered)
+#define JUMP_TO_PREDICTED(name) return _TAIL_CALL_##name(frame, stack_pointer, tstate, this_instr, oparg, entered)
 
-#define PARAMS _PyInterpreterFrame *frame, _PyStackRef *stack_pointer, PyThreadState *tstate, _Py_CODEUNIT *next_instr, int oparg
+#define PARAMS _PyInterpreterFrame *frame, _PyStackRef *stack_pointer, PyThreadState *tstate, _Py_CODEUNIT *next_instr, int oparg, _PyInterpreterFrame *const entered
 #define TAIL_CALL_PARAMS PARAMS
 #define Py_PRESERVE_NONE_CC
 typedef _Py_CODEUNIT *(*py_tail_call_funcptr)(PARAMS);
 #define LABELS(F) F(pop_2_error) F(pop_1_error) F(error) F(stop_tracing) F(exception_unwind) F(exit_unwind) F(exit_unwind_notrace) F(start_frame)
 #define LABEL(name) __attribute__((unused)) static _Py_CODEUNIT *label_##name(PARAMS, int in_label)
 #define JUMP_TO_LABEL(name) \
-    return in_label && frame == running->frame ? label_##name(frame, stack_pointer, tstate, next_instr, oparg, 1) : failed(frame, stack_pointer, next_instr, FAILED_##name)
+    return in_label && frame == entered ? label_##name(frame, stack_pointer, tstate, next_instr, oparg, entered, 1) : failed(frame, stack_pointer, next_instr, FAILED_##name)
 #define TARGET(name) \
     __attribute__((visibility("hidden"))) long body_##name(long frame, long tstate, long next_instr, long oparg) \
     { \
         int now = ((_Py_CODEUNIT *)next_instr)->op.code; \
         COUNT(_PyOpcode_Deopt[now] == name ? now : name); \
-        begin((_PyInterpreterFrame *)frame); \
         if (!HOST_GENERATORS && name == CALL_KW) { \
             replace_consumer((_PyInterpreterFrame *)frame, 1, (int)oparg); \
         } \
@@ -75,10 +74,10 @@ typedef _Py_CODEUNIT *(*py_tail_call_funcptr)(PARAMS);
         } \
         return (long)(SPECIALISED_BODIES && _PyOpcode_Deopt[now] == name ? instruction_funcptr_handler_table[now] : _TAIL_CALL_##name)( \
             (_PyInterpreterFrame *)frame, _PyFrame_GetStackPointer((_PyInterpreterFrame *)frame), \
-            (PyThreadState *)tstate, (_Py_CODEUNIT *)next_instr, (int)oparg); \
+            (PyThreadState *)tstate, (_Py_CODEUNIT *)next_instr, (int)oparg, (_PyInterpreterFrame *)frame); \
     } \
     static _Py_CODEUNIT *_TAIL_CALL_##name(PARAMS)
-#define DISPATCH() return next_instruction(frame, stack_pointer, tstate, next_instr);
+#define DISPATCH() return next_instruction(frame, stack_pointer, tstate, next_instr, entered);
 
 #ifdef COUNT_INSTRUCTIONS
 static long counts[256];
@@ -92,19 +91,7 @@ enum {in_label = 0, LABELS(FAILED)};
 #define FORWARD(name) LABEL(name);
 LABELS(FORWARD)
 
-typedef struct Activation {
-    struct Activation *outer;
-    _PyInterpreterFrame *frame;
-    int failed;
-} Activation;
-
-static Activation *running;
-
-static inline void
-begin(_PyInterpreterFrame *frame)
-{
-    running->frame = frame;
-}
+enum {LABEL_SHIFT = 48};
 
 static _Py_CODEUNIT *
 failed(_PyInterpreterFrame *frame, _PyStackRef *stack_pointer, _Py_CODEUNIT *next_instr, int label)
@@ -112,8 +99,7 @@ failed(_PyInterpreterFrame *frame, _PyStackRef *stack_pointer, _Py_CODEUNIT *nex
     if (label < FAILED_exception_unwind) {
         _PyFrame_SetStackPointer(frame, stack_pointer);
     }
-    running->failed = label;
-    return (_Py_CODEUNIT *)((uintptr_t)next_instr | 1);
+    return (_Py_CODEUNIT *)((uintptr_t)next_instr | (uintptr_t)label << LABEL_SHIFT | 1);
 }
 
 static int
@@ -142,19 +128,19 @@ hand_over(_PyInterpreterFrame *frame, PyThreadState *tstate)
     }
 }
 
-static _Py_CODEUNIT *run_callee(_PyInterpreterFrame *callee, PyThreadState *tstate);
+static _Py_CODEUNIT *run_callee(_PyInterpreterFrame *callee, PyThreadState *tstate, _PyInterpreterFrame *entered);
 
 static _Py_CODEUNIT *
-next_instruction(_PyInterpreterFrame *frame, _PyStackRef *stack_pointer, PyThreadState *tstate, _Py_CODEUNIT *next_instr)
+next_instruction(_PyInterpreterFrame *frame, _PyStackRef *stack_pointer, PyThreadState *tstate, _Py_CODEUNIT *next_instr, _PyInterpreterFrame *entered)
 {
     _PyFrame_SetStackPointer(frame, stack_pointer);
-    if (frame != running->frame) {
+    if (frame != entered) {
         _PyInterpreterFrame *caller = frame->previous;
-        if (caller == NULL || (caller != running->frame && caller->previous != running->frame)) {
+        if (caller == NULL || (caller != entered && caller->previous != entered)) {
             return NULL;
         }
         tstate->py_recursion_remaining++;
-        return run_callee(frame, tstate);
+        return run_callee(frame, tstate, entered);
     }
     frame->instr_ptr = next_instr;
     if (is_monitored(frame)) {

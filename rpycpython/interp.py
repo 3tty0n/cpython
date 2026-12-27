@@ -81,7 +81,7 @@ def interpret(code, tstate, pc, held):
             else:
                 next_instr = jit.promote(run_body(op, frame, tstate, code.start + 2 * pc, oparg))
             if next_instr & 1:
-                next_instr = jit.promote(unwind(frame, tstate, next_instr - 1))
+                next_instr = jit.promote(unwind(frame, tstate, next_instr))
             if next_instr == 0 or next_instr & 1:
                 return None
             target = (next_instr - code.start) >> 1

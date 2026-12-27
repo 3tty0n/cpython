@@ -9,6 +9,7 @@ the first call that a handler makes.
 import resource
 import subprocess
 import sys
+import threading
 import unittest
 
 import rpycpython
@@ -258,19 +259,33 @@ def check(name, low):
             for depth in range(start + 1100, start + 4000, 577):
                 want = host.outcome(depth)
                 if want[0] == 'RecursionError':
-                    raise SystemExit('the host has no stack for %d levels' % depth)
+                    raise AssertionError('the host has no stack for %d levels' % depth)
                 rpycpython.enable(True)
                 got = guest.outcome(depth)
                 rpycpython.enable(False)
                 if not is_allowed(got, want):
-                    raise SystemExit('%s: %d levels, warm %d: %r and %d calls, not %r and %d' % (
+                    raise AssertionError('%s: %d levels, warm %d: %r and %d calls, not %r and %d' % (
                         name, depth, warm, got[0], len(got[1]), want[0], len(want[1])))
                 refused += got[0] == 'RecursionError'
                 right += got == want
     print('right %d refused %d' % (right, refused))
 
 
+def check_in_a_worker(name, low):
+    threading.stack_size(1 << 20)
+    thread = threading.Thread(target=check, args=(name, low))
+    thread.start()
+    thread.join()
+
+
 class StackRefusalsTest(unittest.TestCase):
+    def test_programs_in_a_worker(self):
+        for name in PROGRAMS:
+            with self.subTest(name=name):
+                done = subprocess.run([sys.executable, __file__, name, '', 'worker'], capture_output=True, text=True)
+                self.assertEqual(done.returncode, 0, done.stderr[-300:])
+                self.assertIn('right', done.stdout)
+
     def test_programs(self):
         for name in PROGRAMS:
             for megabytes in (1, 8):
@@ -286,6 +301,8 @@ class StackRefusalsTest(unittest.TestCase):
 if __name__ == '__main__':
     if len(sys.argv) == 3:
         check(*sys.argv[1:])
+    elif len(sys.argv) == 4:
+        check_in_a_worker(*sys.argv[1:3])
     else:
         rpycpython.enable(True)
         unittest.main()
