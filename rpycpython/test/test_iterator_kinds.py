@@ -211,7 +211,7 @@ CONSUMERS = {
     'close': lambda x: x.close(), '__next__': lambda x: x.__next__(), 'iter': lambda x: type(iter(x)).__name__,
     'sum': lambda x: sum(x), 'sum with start': lambda x: sum(x, 5), 'max': lambda x: max(x), 'max with default': lambda x: max(x, default=8),
     'min': lambda x: min(x), 'min with key': lambda x: min(x, key=str), 'any': lambda x: any(x), 'all': lambda x: all(x),
-    'list': lambda x: list(x), 'tuple': lambda x: tuple(x), 'set': lambda x: sorted(set(x)), 'frozenset': lambda x: sorted(frozenset(x)),
+    'list': lambda x: list(x), 'tuple': lambda x: tuple(x), 'set': lambda x: list(set(x)), 'frozenset': lambda x: list(frozenset(x)),
     'dict': lambda x: dict(x), 'sorted': lambda x: sorted(x), 'sorted with key': lambda x: sorted(x, key=str), 'join': lambda x: '-'.join(x),
     'zip': lambda x: list(zip(x, 'xy')), 'enumerate': lambda x: list(enumerate(x)), 'map': lambda x: list(map(str, x)),
     'filter': lambda x: list(filter(None, x)), 'bytes': lambda x: bytes(x), 'in': lambda x: 2 in x, 'star': lambda x: (lambda *a: a)(*x),

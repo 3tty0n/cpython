@@ -29,11 +29,33 @@ def work(n):
     return total
 
 
-def down(depth, n):
+SOURCE = """
+def down(depth, plain):
     s = 0
     for j in range(3):
-        s += j
-    return (down(depth - 1, n) if depth else work(n)) + s
+        if (depth + j) % 7 == 3:
+            s += 5
+        elif depth & 1:
+            s -= j
+        else:
+            s += 1
+    if depth and not plain:
+        s += down(depth - 1, plain)
+    for j in range(4):
+        if depth % 5 == j:
+            s += depth
+        elif depth % 3 == j:
+            s -= 1
+    return s
+"""
+
+
+def fresh():
+    scope = {}
+    exec(SOURCE, scope)
+    for i in range(300):
+        scope['down'](i % 6, False)
+    return scope['down']
 
 
 def down_by_next(depth, n):
@@ -119,7 +141,7 @@ class StackEndTest(unittest.TestCase):
         wanted = sum(i & 7 if i % 3 else -1 for i in range(600)) + 201
         before = limit.value
         self.addCleanup(setattr, limit, 'value', before)
-        for room in range(4096, 60000, 512):
+        for room in range(256, 60000, 256):
             del seen[:]
             limit.value = room
             got = deep(200, 600)
@@ -129,7 +151,26 @@ class StackEndTest(unittest.TestCase):
             self.assertEqual(may_refuse.value, 1, room)
 
     def test_every_place_can_be_refused(self):
-        self.refuse_everywhere(down, 200)
+        words = stack_words()
+        if words is None:
+            self.skipTest('the library has no symbols')
+        limit, may_refuse = words
+        self.assertEqual(may_refuse.value, 1)
+        scope = {}
+        exec(SOURCE, scope)
+        wanted = sum(scope['down'](depth, True) for depth in range(201))
+        before = limit.value
+        self.addCleanup(setattr, limit, 'value', before)
+        handed_over = rpycpython.stats()['handed_over']
+        for i, room in enumerate(range(256, 60000, 128)):
+            if i % 8 == 0:
+                down = fresh()
+            limit.value = room
+            got = down(200, False)
+            limit.value = before
+            self.assertEqual(got, wanted, room)
+            self.assertEqual(may_refuse.value, 1, room)
+        self.assertGreater(rpycpython.stats()['handed_over'], handed_over + 10)
 
     def test_generators_can_be_refused(self):
         for function in down_by_next, down_by_consumer, down_by_loop, down_by_delegation, down_by_key:

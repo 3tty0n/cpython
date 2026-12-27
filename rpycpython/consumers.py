@@ -19,11 +19,19 @@ def all(items, /):
 
 
 def as_list(items, /):
-    return [item for item in items]
+    made = []
+    for item in items:
+        made.append(item)
+        del item
+    return made
 
 
 def as_tuple(items, /):
-    return tuple([item for item in items])
+    made = []
+    for item in items:
+        made.append(item)
+        del item
+    return tuple(made)
 
 
 def as_set(items, /):
@@ -34,21 +42,18 @@ def as_set(items, /):
     return made
 
 
-def as_frozenset(items, /):
-    made = set()
-    for item in items:
-        made.add(item)
-        del item
-    return frozenset(made)
-
-
 def join(text, items, /):
-    return text.join([item for item in items])
+    made = []
+    for item in items:
+        made.append(item)
+        del item
+    return text.join(made)
 
 
 def extend(values, items, /):
     for item in items:
         values.append(item)
+        del item
 
 
 def max(items, /, *, key=None, default=MISSING):
@@ -67,7 +72,8 @@ def max(items, /, *, key=None, default=MISSING):
     for item in items:
         other = key(item)
         if other > value:
-            value, best = other, item
+            value = other
+            best = item
         del item, other
     return best
 
@@ -88,7 +94,8 @@ def min(items, /, *, key=None, default=MISSING):
     for item in items:
         other = key(item)
         if other < value:
-            value, best = other, item
+            value = other
+            best = item
         del item, other
     return best
 
@@ -140,14 +147,17 @@ def sum(items, /, start=0):
 
 
 def sorted(items, /, *, key=None, reverse=False):
-    items = [item for item in items]
+    made = []
+    for item in items:
+        made.append(item)
+        del item
     reverse = True if reverse else False
     if key is None:
-        items.sort(reverse=reverse)
+        made.sort(reverse=reverse)
     else:
-        items.sort(key=follow([key(item) for item in items]), reverse=reverse)
-    return items
+        made.sort(key=follow([key(item) for item in made]), reverse=reverse)
+    return made
 
 
-consumers = {host_any: any, host_all: all, list: as_list, tuple: as_tuple, set: as_set, frozenset: as_frozenset, str.join: join,
-             list.extend: extend, host_max: max, host_min: min, host_sum: sum, host_sorted: sorted}
+consumers = {host_any: any, host_all: all, list: as_list, tuple: as_tuple, set: as_set, str.join: join, list.extend: extend,
+             host_max: max, host_min: min, host_sum: sum, host_sorted: sorted}

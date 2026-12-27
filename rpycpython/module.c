@@ -80,17 +80,19 @@ code_of(PyCodeObject *code)
 static PyObject *
 follow_step(PyObject *keys, PyObject *item)
 {
-    return Py_TYPE(keys)->tp_iternext(keys);
+    Py_ssize_t last = PyList_GET_SIZE(keys) - 1;
+    PyObject *key = Py_NewRef(PyList_GET_ITEM(keys, last));
+    if (PyList_SetSlice(keys, last, last + 1, NULL) < 0) {
+        Py_CLEAR(key);
+    }
+    return key;
 }
 
 static PyObject *
 follow(PyObject *module, PyObject *keys)
 {
     static PyMethodDef step = {"follow_step", follow_step, METH_O};
-    PyObject *iterator = PyObject_GetIter(keys);
-    PyObject *result = iterator == NULL ? NULL : PyCFunction_New(&step, iterator);
-    Py_XDECREF(iterator);
-    return result;
+    return PyList_Reverse(keys) < 0 ? NULL : PyCFunction_New(&step, keys);
 }
 
 void
@@ -631,9 +633,9 @@ guest_forget(long frame_word)
 {
     _PyInterpreterFrame *frame = (_PyInterpreterFrame *)frame_word;
     begin(frame);
-    if (!PyErr_Occurred()) {
-        _PyStackRef result = *--frame->stackpointer;
-        PyStackRef_CLOSE(result);
+    for (int i = 0; i < 4 && !PyErr_Occurred(); i++) {
+        _PyStackRef word = *--frame->stackpointer;
+        PyStackRef_XCLOSE(word);
     }
 }
 
