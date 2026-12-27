@@ -260,7 +260,7 @@ def return_value(held, code, tstate, pc, oparg):
     if isinstance(value, Ref):
         value = Ref(owned(value.word), value.content)
     held.put(1, value)
-    words = [held.local_word(i) for i in range(code.locals)]
+    words = [held.local_word(i) for i in range(code.locals - 1, -1, -1)]
     words.append(load_frame(frame, layout['FUNCTION']))
     words.append(load_frame(frame, layout['EXECUTABLE']))
     store_thread(tstate, layout['TOP'], frame)

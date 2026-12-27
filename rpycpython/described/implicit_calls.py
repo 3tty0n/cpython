@@ -1,3 +1,4 @@
+from rpython.rlib import jit
 from rpython.rlib.hostlookups import LookupDomain
 from rpython.rtyper.lltypesystem import lltype
 
@@ -56,19 +57,26 @@ def get_item(held, code, tstate, pc, oparg):
     return push_result(held, code, pc + 5, result)
 
 
+def lent(value):
+    return Ref(owned(value.word | 1), value.content) if isinstance(value, Ref) else value
+
+
 @describes('STORE_SUBSCR')
+@jit.unroll_safe
 def set_item(held, code, tstate, pc, oparg):
     function = special_of(held.peek(2), SET_ITEM)
     called = code_of(function)
     if not accepts(function, called, 3, tstate):
         return DECLINED
-    arguments = take_arguments(held, 3, 3)
-    result = run(held, code, tstate, pc, owned(function | 1), called, [arguments[1], arguments[2], arguments[0]])
+    value, container, key = take_arguments(held, 3, 3)
+    result = run(held, code, tstate, pc, owned(function | 1), called, [lent(container), lent(key), lent(value)])
     if result is None:
         forget(held.frame)
-        return returned_to(pc + 1)
-    close(held, code.at(pc), result)
-    if is_monitored(code):
+    else:
+        close(held, code.at(pc), result)
+    for argument in [key, container, value]:
+        close(held, code.at(pc), argument)
+    if result is None or is_monitored(code):
         held.complete()
         return returned_to(pc + 1)
     return pc + 1
