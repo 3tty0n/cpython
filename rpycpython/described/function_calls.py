@@ -95,7 +95,7 @@ def is_monitored(code):
 
 def fits(code, tstate):
     room = load_thread(tstate, layout['LIMIT']) - load_thread(tstate, layout['TOP'])
-    return (not is_monitored(code) and room > code.frame_size and
+    return (load(known.evaluator_place, 0) == known.evaluator and not is_monitored(code) and room > code.frame_size and
             load_thread_int(tstate, layout['RECURSION']) > 1)
 
 
