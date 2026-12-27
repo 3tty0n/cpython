@@ -8,15 +8,33 @@ import unittest
 import rpycpython
 
 
+WORD = ctypes.sizeof(ctypes.c_long)
+
+
+class Limit:
+    def __init__(self, *addresses):
+        self.words = [ctypes.c_long.from_address(address) for address in addresses]
+
+    @property
+    def value(self):
+        return self.words[0].value
+
+    @value.setter
+    def value(self, room):
+        for word in self.words:
+            word.value = room
+
+
 def stack_words():
     with open('/proc/self/maps') as maps:
         base = min(int(line.split('-')[0], 16) for line in maps if line.rstrip().endswith(os.path.realpath(rpycpython.__file__)))
-    names = subprocess.run(['nm', rpycpython.__file__], capture_output=True, text=True).stdout.splitlines()
-    place = [int(line.split()[0], 16) for line in names if line.endswith(' rpy_stacktoobig')]
+    names = subprocess.run(['nm', '-S', rpycpython.__file__], capture_output=True, text=True).stdout.splitlines()
+    place = [line.split() for line in names if line.endswith(' rpy_stacktoobig')]
     if not place:
         return None
-    limit = base + place[0] + ctypes.sizeof(ctypes.c_void_p)
-    return ctypes.c_long.from_address(limit), ctypes.c_byte.from_address(limit + ctypes.sizeof(ctypes.c_long))
+    start, size = base + int(place[0][0], 16), int(place[0][1], 16)
+    of_compiled_code = [start + 4 * WORD] if size > 4 * WORD else []
+    return Limit(start + WORD, *of_compiled_code), ctypes.c_byte.from_address(start + 2 * WORD)
 
 
 def work(n):
