@@ -13,6 +13,9 @@ class O:
     def __del__(self):
         LOG.append(self.n)
 
+    def __hash__(self):
+        return self.n
+
 
 class Pair:
     __slots__ = 'a', 'b'
