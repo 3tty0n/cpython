@@ -153,6 +153,44 @@ def all_calls(n):
     return out
 '''
 
+PACKED = '''
+deaths = []
+class Dying:
+    def __del__(self): deaths.append(1)
+class Rest(Dying):
+    def __init__(self, *args): self.v = args
+class Keywords(Dying):
+    def __init__(self, **kw): self.v = kw
+class Both(Dying):
+    def __init__(self, *args, **kw): self.v = args, kw
+class Bare(Dying):
+    def __init__(*args): pass
+def rest(a, b): return Rest(a, b)
+def keywords(a, b): return Keywords(first=a, second=b)
+def both(a, b): return Both(a, b, third=a)
+def bare(a, b): return Bare(a, b)
+'''
+
+TWICE = '''
+def take(*a): return 0
+class Taking:
+    def __init__(self, *a): pass
+def rest(n):
+    s = 0.0
+    for i in range(n):
+        x = i * 1.5
+        take(x, x)
+        s += x
+    return s
+def constructed(n):
+    s = 0.0
+    for i in range(n):
+        x = i * 1.5
+        Taking(x, x)
+        s += x
+    return s
+'''
+
 KINDS = ['s += Box(i).v', 's += box.item', 's += box[i]', 'box[i] = i', 's += named(i)', 's += named(i, b=2)', 's += named(*(i,))',
          's += len(rest(i, 2, c=3))', 's += box.m(i)', 's += len(str(i))']
 STOPPED = '''
@@ -214,6 +252,46 @@ class BindingTest(unittest.TestCase):
                 found.add(scope['loop'](120))
             self.assertEqual(len(found), 1, kind)
         rpycpython.set_param('trace_limit=6000')
+
+    def test_no_memory_while_arguments_are_packed(self):
+        try:
+            import _testcapi
+        except ImportError:
+            self.skipTest('_testcapi is missing')
+        rpycpython.enable(True)
+        scope = {}
+        exec(PACKED, scope)
+        deaths = scope['deaths']
+        a, b = 'first', 'second'
+        held = [((a, b), (a, b, a), {'first': a}) for _ in range(3000)]
+        for name in 'rest', 'keywords', 'both', 'bare':
+            make = scope[name]
+            all(map(make, [a] * 20000, [b] * 20000))
+            for n in range(12):
+                for i in range(20):
+                    held.append(((a, b), (a, b, a), {'first': a}))
+                before, made, call = len(deaths), None, map(make, (a,), (b,))
+                _testcapi.set_nomemory(n, n + 1)
+                try:
+                    made = next(call)
+                except MemoryError:
+                    pass
+                finally:
+                    _testcapi.remove_mem_hooks()
+                returned = made is not None
+                del made
+                died = len(deaths) - before
+                self.assertEqual(died, 1 if returned else min(died, 1), (name, n, returned))
+
+    def test_a_number_given_twice_is_not_leaked(self):
+        rpycpython.enable(True)
+        scope = {}
+        exec(TWICE, scope)
+        for name in 'rest', 'constructed':
+            scope[name](20000)
+            before = sys.getallocatedblocks()
+            scope[name](20000)
+            self.assertLess(sys.getallocatedblocks() - before, 5000, name)
 
     def test_operators(self):
         self.compare(OPERATORS)

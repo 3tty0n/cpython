@@ -8,11 +8,12 @@ from rpycpython.codes import name_of
 from rpycpython.groups import DECLINED, group
 from rpycpython.held import Ref
 from rpycpython.host import functions, internals
-from rpycpython.numbers import owned, retain_counted
+from rpycpython.numbers import leaf, owned, retain_counted
 from rpycpython.raw import fixed, load, load_frame, store
 
 describes = group('name_resolution')
 host_binding = functions('guest_binding', [lltype.Signed] * 3, lltype.Signed, raises=False)
+name_hash = leaf('hash', [lltype.Signed])
 CHANGES = 6
 CELLS = 1024
 
@@ -42,16 +43,21 @@ class Binding(Signal):
 cells = [Binding() for _ in range(CELLS)]
 
 
-def binding(scope, name):
-    return cells[(scope ^ name ^ name >> 10) >> 4 & CELLS - 1]
+def binding(scope, key_hash):
+    return cells[(scope ^ key_hash ^ key_hash >> 10) >> 4 & CELLS - 1]
 
 
-def signals(globals, builtins, name):
-    return binding(globals, name), binding(builtins, name), binding(globals, 0), binding(builtins, 0)
+@jit.elidable
+def hash_of(name):
+    return name_hash(name)
 
 
-def ask_binding(globals, builtins, name):
-    here, there, scope, outer = signals(globals, builtins, name)
+def signals(globals, builtins, name, key_hash):
+    return binding(globals, key_hash), binding(builtins, key_hash), binding(globals, 0), binding(builtins, 0)
+
+
+def ask_binding(globals, builtins, name, key_hash):
+    here, there, scope, outer = signals(globals, builtins, name, key_hash)
     asked = [here, there, scope, outer]
     for cell in asked:
         if cell.changes > CHANGES:
@@ -61,8 +67,8 @@ def ask_binding(globals, builtins, name):
     return host_binding(globals, builtins, name)
 
 
-def changed(scope, name):
-    binding(scope, name).change()
+def changed(scope, key_hash):
+    binding(scope, key_hash).change()
 
 
 bindings = LookupDomain(retain_counted).table('binding', ask_binding, signals, [2])
@@ -71,7 +77,8 @@ bindings = LookupDomain(retain_counted).table('binding', ask_binding, signals, [
 @describes('LOAD_GLOBAL')
 def load_global(held, code, tstate, pc, oparg):
     globals, builtins = fixed(held.globals), fixed(held.builtins)
-    word = bindings.find(globals, builtins, name_of(code, oparg >> 1)) if globals != 0 and builtins != 0 else 0
+    name = name_of(code, oparg >> 1)
+    word = bindings.find(globals, builtins, name, hash_of(name)) if globals != 0 and builtins != 0 else 0
     if word == 0:
         return DECLINED
     held.push(Ref(owned(word | 1)))

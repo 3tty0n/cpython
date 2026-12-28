@@ -128,15 +128,17 @@ class Call(object):
     def word(self, held, i):
         value = self.given[i]
         if isinstance(value, Fresh):
-            held.box(value)
             value = self.at(held, i)
+            if isinstance(value, Fresh):
+                held.box(value)
+                value = self.at(held, i)
             self.given[i] = value
         assert isinstance(value, Ref)
         return value.word
 
     @jit.unroll_safe
     def pack(self, held, start, n):
-        words = [self.word(held, start + i) if i < n else 0 for i in range(MOST)]
+        words = [self.word(held, start + i) | 1 if i < n else 0 for i in range(MOST)]
         return new_tuple(n, words[0], words[1], words[2], words[3])
 
     @jit.unroll_safe
@@ -153,29 +155,35 @@ class Call(object):
         called = code_of(function)
         if called is None or not called.inlinable or not fits(called, tstate):
             return DECLINED
+        if self.made_by != 0 and called.positional == 0:
+            return DECLINED
         positional = len(self.given) - count_of(self.names)
         binding = bind(called, positional, self.names)
         extra = max(positional - called.positional, 0)
         if binding is None or len(binding.rest) > MOST or extra > MOST or not has_defaults(function, called, binding):
             return DECLINED
         show_line(held, code.at(pc))
+        keywords = packed = 0
+        if called.varkeywords:
+            keywords = self.pack_keywords(held, positional, binding.rest)
+            if keywords == 0:
+                return DECLINED
+        if called.varargs:
+            packed = self.pack(held, called.positional, extra)
+            if packed == 0:
+                if keywords != 0:
+                    drop(keywords)
+                return DECLINED
         made = 0
         if self.made_by != 0:
             made = allocate(self.made_by)
             if made == 0:
+                for word in [packed, keywords]:
+                    if word != 0:
+                        drop(word)
                 return DECLINED
             retain(made)
             self.given[0] = Ref(made)
-        keywords = packed = 0
-        if called.varkeywords:
-            keywords = self.pack_keywords(held, positional, binding.rest)
-        if called.varargs and (keywords != 0 or not called.varkeywords):
-            packed = self.pack(held, called.positional, extra)
-        if called.varkeywords and keywords == 0 or called.varargs and packed == 0:
-            for word in [made, made, keywords]:
-                if word != 0:
-                    drop(word)
-            return DECLINED
         bound = []
         for i in range(len(binding.sources)):
             source = binding.sources[i]
@@ -187,6 +195,8 @@ class Call(object):
         word = owned(self.function)
         for _ in range(taken):
             held.pop()
+        for i in range(called.positional, positional):
+            drop(self.word(held, i))
         for i in binding.rest:
             drop(self.word(held, positional + i))
         discard(held, code, pc, self.closing)

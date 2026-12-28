@@ -926,10 +926,16 @@ guest_member(long type, long name)
     return (long)&member;
 }
 
+long
+guest_hash(long name)
+{
+    return PyObject_Hash((PyObject *)name);
+}
+
 static int
 changed(PyDict_WatchEvent event, PyObject *dict, PyObject *key, PyObject *value)
 {
-    guest_changed((long)dict, (long)key);
+    guest_changed((long)dict, key != NULL && PyUnicode_CheckExact(key) ? guest_hash((long)key) : 0);
     return 0;
 }
 
