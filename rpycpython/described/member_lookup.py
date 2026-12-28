@@ -5,6 +5,7 @@ from rpython.rtyper.tool import rffi_platform
 from rpycpython.border import close, discard, discard_object, take
 from rpycpython.codes import name_of
 from rpycpython.described.control_flow import truth
+from rpycpython.described.name_resolution import bindings, hash_of
 from rpycpython.described.primitive_operations import EQUAL, NOT_EQUAL
 from rpycpython.groups import DECLINED, group
 from rpycpython.held import Ref
@@ -13,7 +14,7 @@ from rpycpython.numbers import layout as objects, leaf, owned, retain_counted
 from rpycpython.raw import fixed, load, load_int, store
 
 describes = group('member_lookup')
-OTHER, FIELD, SLOT, METHOD, ATTRIBUTE, PROPERTY, CLASS = range(7)
+OTHER, FIELD, SLOT, METHOD, ATTRIBUTE, PROPERTY, CLASS, MODULE = range(8)
 ALWAYS_TRUE, BY_IDENTITY = 1, 2
 host_protocols = leaf('protocols', [lltype.Signed])
 host_member = functions('guest_member', [lltype.Signed] * 2, lltype.Signed, raises=False)
@@ -127,7 +128,8 @@ def load_attr(held, code, tstate, pc, oparg):
     if not isinstance(owner, Ref):
         return DECLINED
     address = owner.word & ~3
-    member = member_of(address, name_of(code, oparg >> 1))
+    name = name_of(code, oparg >> 1)
+    member = member_of(address, name)
     if member is None or member.kind == PROPERTY:
         return DECLINED
     if member.kind == METHOD:
@@ -136,7 +138,11 @@ def load_attr(held, code, tstate, pc, oparg):
         held.put(1, Ref(owned(member.word | 1)))
         held.push(Ref(owner.word))
         return pc + 9
-    found = member.word if member.kind == ATTRIBUTE else load(address, member.offset)
+    if member.kind == MODULE:
+        scope = fixed(load(address, member.offset))
+        found = bindings.find(scope, scope, name, hash_of(name)) if scope != 0 else 0
+    else:
+        found = member.word if member.kind == ATTRIBUTE else load(address, member.offset)
     if found == 0:
         return DECLINED
     held.put(1, Ref(owned(found | 1)))

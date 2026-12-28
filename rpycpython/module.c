@@ -2,6 +2,7 @@
 #include "pycore_debug_offsets.h"
 #include "marshal.h"
 #include "pycore_descrobject.h"
+#include "pycore_moduleobject.h"
 
 #ifdef Py_DEBUG
 #define ABIFLAGS "d"
@@ -864,7 +865,7 @@ guest_dispose(long word)
     Py_DECREF((PyObject *)word);
 }
 
-enum {OTHER, FIELD, SLOT, METHOD, ATTRIBUTE, PROPERTY, CLASS};
+enum {OTHER, FIELD, SLOT, METHOD, ATTRIBUTE, PROPERTY, CLASS, MODULE};
 typedef struct Member {
     long kind, offset, values, word, keys, settable;
 } Member;
@@ -875,6 +876,13 @@ member_of(PyTypeObject *type, PyObject *name)
     Member member = {.kind = OTHER, .settable = type->tp_setattro == PyObject_GenericSetAttr};
     PyObject *found = look_up(type, name);
     if (found != NULL && !_PyType_HasFeature(Py_TYPE(found), Py_TPFLAGS_IMMUTABLETYPE)) {
+        return member;
+    }
+    if (type->tp_getattro == PyModule_Type.tp_getattro) {
+        if (found == NULL || Py_TYPE(found)->tp_descr_set == NULL) {
+            member.kind = MODULE;
+            member.offset = offsetof(PyModuleObject, md_dict) / 8;
+        }
         return member;
     }
     if (_PyType_HasFeature(type, Py_TPFLAGS_TYPE_SUBCLASS)) {

@@ -183,6 +183,181 @@ def result():
 '''
 
 
+OBJECT = PRELUDE + '''
+def fresh(kind=types.ModuleType):
+    m = kind('m')
+    m.value = 1
+    return m
+def reader(m): return lambda: m.value
+'''
+
+WRITES = OBJECT + '''
+def result():
+    m = fresh()
+    read, names = reader(m), m.__dict__
+    out = [hot(read)]
+    for write in [lambda: setattr(m, made('value'), 2), lambda: names.__setitem__(made('value'), 3), lambda: names.update({made('value'): 4}),
+                  lambda: names.pop(made('value')), lambda: names.setdefault(made('value'), 5), lambda: delattr(m, made('value')),
+                  lambda: setattr(m, 'value', 6)]:
+        write()
+        out.append(hot(read))
+    return out
+'''
+
+KEYS = OBJECT + '''
+def result():
+    out = []
+    for key in Sub, Like:
+        m = fresh()
+        read, names = reader(m), m.__dict__
+        out.append(hot(read))
+        names[key('value')] = 2
+        out.append(hot(read))
+        names.update({key('value'): 70})
+        out.append(hot(read))
+        del names[key('value')]
+        out.append(hot(read))
+    m = fresh()
+    read, names = reader(m), m.__dict__
+    out.append(hot(read))
+    names.clear()
+    names.update({'value': 80})
+    out.append(hot(read))
+    return out
+'''
+
+FALLBACK = OBJECT + '''
+def result():
+    m = fresh()
+    read = reader(m)
+    out = [hot(read)]
+    m.__getattr__ = lambda name: 'missing ' + name
+    out.append(hot(read))
+    del m.value
+    out.append(hot(read))
+    m.__getattr__ = lambda name: 'other ' + name
+    out.append(hot(read))
+    m.value = 2
+    out.append(hot(read))
+    del m.__getattr__, m.value
+    out.append(hot(read))
+    return out
+'''
+
+CLASSES = OBJECT + '''
+class Plain(types.ModuleType): pass
+def result():
+    m = fresh()
+    read = reader(m)
+    def both(read=read, m=m): return eval('m.value', {'m': m}), hot(read)
+    out = [both()]
+    m.__class__ = Plain
+    out.append(both())
+    Plain.value = property(lambda self: 'property')
+    out.append(both())
+    Plain.value = 'class'
+    out.append(both())
+    del Plain.value
+    Plain.__getattribute__ = lambda self, name: 'hooked ' + name
+    out.append(both())
+    del Plain.__getattribute__
+    out.append(both())
+    class Hooked(types.ModuleType):
+        @property
+        def value(self): return 'hooked'
+    m.__class__ = Hooked
+    out.append(both())
+    m.__class__ = types.ModuleType
+    out.append(both())
+    n = fresh(Plain)
+    del n.value
+    Plain.value = 'only the class'
+    out.append(hot(reader(n)))
+    n.value = 3
+    out.append(hot(reader(n)))
+    out.append((hot(lambda: n.__class__.__name__), hot(lambda: len(n.__dict__)), hot(lambda: n.absent)))
+    return out
+'''
+
+UNSPECIALISED = OBJECT + '''
+class Crowded(types.ModuleType): pass
+def looped(m):
+    def run():
+        for i in range(6000): out = m.value
+        return out
+    return run
+def result():
+    m = Crowded('m')
+    for i in range(70000): m.__dict__['name%d' % i] = i
+    m.value = 1
+    Crowded.value = property(lambda self: 'property')
+    out = [looped(m)()]
+    del Crowded.value
+    out.append(looped(m)())
+    return out
+'''
+
+GONE = OBJECT + '''
+import importlib, shutil, tempfile
+class Note:
+    def __init__(self, log, name): self.log, self.name = log, name
+    def __del__(self): self.log.append(self.name)
+def removed():
+    m = fresh()
+    sys.modules['names_removed'] = m
+    read = reader(m)
+    out = [hot(read)]
+    del sys.modules['names_removed']
+    out.append(hot(read))
+    m.value = 2
+    out.append(hot(read))
+    return out
+def dying():
+    log, out = [], []
+    def one(m): return m.value
+    for k in range(40):
+        m = fresh()
+        m.value = k
+        m.kept = Note(log, k)
+        for i in range(100): got = one(m), m.kept.name
+        del m
+        out.append((got, len(log)))
+    def both(m): return m.value.name
+    m = fresh()
+    m.value = Note(log, 'first')
+    for i in range(1500): got = both(m)
+    m.value = Note(log, 'second')
+    out.append((got, log[-1], both(m)))
+    return out
+def reloaded():
+    place = tempfile.mkdtemp()
+    def write(text):
+        with open(place + '/names_reloaded.py', 'w') as f: f.write(text)
+    before, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+    sys.path.insert(0, place)
+    try:
+        write('value = 1\\n')
+        importlib.invalidate_caches()
+        m = importlib.import_module('names_reloaded')
+        read = reader(m)
+        out = [hot(read)]
+        write('value = 2000\\n')
+        importlib.reload(m)
+        out.append(hot(read))
+        write('other = 30000\\n')
+        importlib.reload(m)
+        out.append(hot(read))
+    finally:
+        sys.path.remove(place)
+        sys.modules.pop('names_reloaded', None)
+        sys.dont_write_bytecode = before
+        shutil.rmtree(place)
+    return out
+def result():
+    return [removed(), dying(), reloaded()]
+'''
+
+
 class NameTest(unittest.TestCase):
     def compare(self, text):
         found = []
@@ -219,6 +394,24 @@ class NameTest(unittest.TestCase):
 
     def test_keywords_cells_and_consumers(self):
         self.compare(KEYWORDS)
+
+    def test_attribute_of_a_module_written(self):
+        self.compare(WRITES)
+
+    def test_attribute_of_a_module_with_keys_that_are_not_str(self):
+        self.compare(KEYS)
+
+    def test_getattr_of_a_module(self):
+        self.compare(FALLBACK)
+
+    def test_class_of_a_module_replaced(self):
+        self.compare(CLASSES)
+
+    def test_a_property_of_a_module_class(self):
+        self.compare(UNSPECIALISED)
+
+    def test_module_that_goes_away(self):
+        self.compare(GONE)
 
     def test_equal_code_objects(self):
         self.compare(CODES)

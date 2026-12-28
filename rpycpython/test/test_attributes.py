@@ -62,12 +62,19 @@ Color.RED.name = 'red'
 class Holder:
     class Value: pass
     x = Value()
+class Late: pass
+class Meta(type): late = Late()
+class Under(metaclass=Meta): late = 'class'
+def under(): return Under.late
+def setter():
+    Late.__set__ = lambda self, obj, value: None
+    Late.__get__ = lambda self, obj, kind: 'meta got'
 def red(): return Color.RED
 def held(): return Holder.x
 def descriptor(): Color.__get__ = lambda self, obj, kind: 'got'
 def valued(): Holder.Value.__get__ = lambda self, obj, kind: 'held got'
 def result():
-    return [hot(red), hot(red, descriptor), hot(held), hot(held, valued)]
+    return [hot(red), hot(red, descriptor), hot(held), hot(held, valued), hot(under), hot(under, setter)]
 '''
 
 KINDS = PRELUDE + '''
