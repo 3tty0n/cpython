@@ -213,7 +213,7 @@ def peek_all(held, n, top):
     return [held.peek(top + n - i) for i in range(n)]
 
 
-@describes('CALL')
+@describes('CALL', of=['function_type', 'method_type', 'type_type'])
 def call(held, code, tstate, pc, oparg):
     function = held.peek(oparg + 2)
     if not isinstance(function, Ref):

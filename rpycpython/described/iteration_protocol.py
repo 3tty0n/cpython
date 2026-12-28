@@ -25,7 +25,7 @@ class CConfig(object):
 layout = rffi_platform.configure(CConfig)
 
 
-@describes('GET_ITER')
+@describes('GET_ITER', of=['list_type', 'tuple_type', 'range_object_type'])
 def get_iter(held, code, tstate, pc, oparg):
     iterable = held.peek(1)
     if not isinstance(iterable, Ref):
@@ -46,7 +46,7 @@ def get_iter(held, code, tstate, pc, oparg):
     return pc + 1
 
 
-@describes('FOR_ITER')
+@describes('FOR_ITER', of=['list_type', 'tuple_type', 'range_type'])
 def for_iter(held, code, tstate, pc, oparg):
     counter, iterator = held.peek(1), held.peek(2)
     if not isinstance(iterator, Ref) or not isinstance(counter, Ref):

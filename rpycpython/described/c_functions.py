@@ -106,7 +106,7 @@ def perform(held, code, pc, plain, receiver, given, operands, target):
     return finish_call(held, code, pc, operands, Ref(result), 0, target)
 
 
-@describes('CALL')
+@describes('CALL', of=['builtin_type', 'descriptor_type'])
 def call_plain(held, code, tstate, pc, oparg):
     function, receiver = held.peek(oparg + 2), held.peek(oparg + 1)
     if oparg > MOST or not isinstance(function, Ref) or not isinstance(receiver, Ref):

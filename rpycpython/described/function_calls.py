@@ -234,7 +234,7 @@ def push_constructed(held, code, after, result, made):
     return returned_to(after)
 
 
-@describes('CALL')
+@describes('CALL', of=['function_type', 'method_type', 'type_type'])
 def call(held, code, tstate, pc, oparg):
     function, receiver = held.peek(oparg + 2), held.peek(oparg + 1)
     if not isinstance(function, Ref):

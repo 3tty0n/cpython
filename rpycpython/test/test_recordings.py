@@ -195,7 +195,7 @@ def described():
     names = set()
     for path in glob.glob(os.path.join(HERE, '..', 'described', '*.py')):
         with open(path, encoding='utf-8') as source:
-            for line in re.findall(r'@describes\((.*?)\)', source.read(), re.S):
+            for line in re.findall(r'@describes\((.*?)(?:, of=.*?)?\)', source.read(), re.S):
                 names |= set(re.findall(r"'(\w+)'", line))
     return names
 

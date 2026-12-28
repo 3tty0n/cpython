@@ -80,7 +80,9 @@ def is_kind(kind, wanted):
 
 def kind_of(value):
     if isinstance(value, Ref):
-        return load(value.word & ~3, objects['TYPE'])
+        if value.content is None:
+            return load(value.word & ~3, objects['TYPE'])
+        value = value.content
     return known.int_type if isinstance(value, Int) else known.float_type
 
 
@@ -204,7 +206,7 @@ def finish_call(held, code, pc, operands, result, moved, target):
     return target
 
 
-@describes('CALL')
+@describes('CALL', of=['builtin_type', 'descriptor_type', 'type_type'])
 def call_builtin(held, code, tstate, pc, oparg):
     function, receiver = held.peek(oparg + 2), held.peek(oparg + 1)
     if not isinstance(function, Ref) or not isinstance(receiver, Ref):
@@ -223,7 +225,7 @@ def list_append(held, code, tstate, pc, oparg):
     return pc
 
 
-@describes('BINARY_OP')
+@describes('BINARY_OP', of=['text_type', 'dict_type'])
 def subscript(held, code, tstate, pc, oparg):
     if oparg != SUBSCRIPT:
         return DECLINED
@@ -247,7 +249,7 @@ def subscript(held, code, tstate, pc, oparg):
     return pc + 5
 
 
-@describes('CONTAINS_OP')
+@describes('CONTAINS_OP', of=['dict_type', 'set_type', 'frozenset_type'])
 def contains(held, code, tstate, pc, oparg):
     container, value = held.peek(1), held.peek(2)
     found = find(held, container, value)
@@ -260,7 +262,7 @@ def contains(held, code, tstate, pc, oparg):
     return pc + 1
 
 
-@describes('STORE_SUBSCR')
+@describes('STORE_SUBSCR', of=['dict_type'])
 @jit.unroll_safe
 def store_in_dict(held, code, tstate, pc, oparg):
     index, container = held.peek(1), held.peek(2)

@@ -4,7 +4,7 @@ from rpython.rtyper.lltypesystem import lltype
 from rpycpython.held import Ref
 from rpycpython.numbers import count, leaf
 
-report = leaf('report', [lltype.Signed], lltype.Void)
+report = leaf('report', [lltype.Signed] * 2, lltype.Void)
 start_notes = leaf('start_notes', [], lltype.Void)
 noted = leaf('noted', [lltype.Signed])
 
@@ -33,7 +33,7 @@ class Check(object):
             if same and word != self.words[i] or by != 0 and by != noted(word):
                 same = False
         if not same:
-            report(op)
+            report(op, 0)
 
 
 check = Check()

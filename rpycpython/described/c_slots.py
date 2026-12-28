@@ -80,7 +80,7 @@ def negative(held, code, tstate, pc, oparg):
     return call_slot(held, code, pc, NEGATIVE, 0, pc)
 
 
-@constructors('CALL')
+@constructors('CALL', of=['type_type'])
 def call_type(held, code, tstate, pc, oparg):
     function, receiver = held.peek(oparg + 2), held.peek(oparg + 1)
     if oparg > MOST or not isinstance(function, Ref) or not isinstance(receiver, Ref) or receiver.word != EMPTY:

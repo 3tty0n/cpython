@@ -88,7 +88,7 @@ def finish(held, result):
         drop(right.word)
 
 
-@describes('BINARY_OP')
+@describes('BINARY_OP', of=['int_type', 'float_type'])
 def binary_op(held, code, tstate, pc, oparg):
     if oparg == SUBSCRIPT:
         return DECLINED
@@ -125,7 +125,7 @@ def unary_negative(held, code, tstate, pc, oparg):
     return pc
 
 
-@describes('COMPARE_OP')
+@describes('COMPARE_OP', of=['int_type', 'float_type'])
 def compare_op(held, code, tstate, pc, oparg):
     a, b = number(held, held.peek(2)), number(held, held.peek(1))
     if isinstance(a, Int) and isinstance(b, Int):

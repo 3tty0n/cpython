@@ -122,7 +122,7 @@ def step(held, code, tstate, pc, oparg, receiver, sends):
     return push_result(held, code, target, result)
 
 
-@describes('FOR_ITER')
+@describes('FOR_ITER', of=['generator_type'])
 def for_iter(held, code, tstate, pc, oparg):
     return step(held, code, tstate, pc, oparg, held.peek(2), False)
 
@@ -132,7 +132,7 @@ def send(held, code, tstate, pc, oparg):
     return step(held, code, tstate, pc, oparg, held.peek(3), True)
 
 
-@describes('CALL')
+@describes('CALL', of=['builtin_type'])
 @jit.unroll_safe
 def call_next(held, code, tstate, pc, oparg):
     function, receiver = held.peek(oparg + 2), held.peek(oparg + 1)
@@ -191,7 +191,7 @@ consumers = lookups.table('consumer', ask_consumer, lambda callee: (), [])
 shims = lookups.table('shim', ask_shim, lambda callee, version, given, bound: (), [])
 
 
-@describes('CALL')
+@describes('CALL', of=['builtin_type', 'descriptor_type', 'type_type'])
 def call_consumer(held, code, tstate, pc, oparg):
     function, receiver = held.peek(oparg + 2), held.peek(oparg + 1)
     if oparg == 0 or code.unseen or not isinstance(function, Ref) or not isinstance(receiver, Ref):
@@ -224,7 +224,7 @@ def call_consumer(held, code, tstate, pc, oparg):
     return target
 
 
-@describes('GET_ITER')
+@describes('GET_ITER', of=['generator_type'])
 def get_iter(held, code, tstate, pc, oparg):
     if not is_generator(held.peek(1)):
         return DECLINED

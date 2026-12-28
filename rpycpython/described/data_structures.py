@@ -65,7 +65,7 @@ def place_of(held, container, index):
     return items + 8 * i
 
 
-@describes('BINARY_OP')
+@describes('BINARY_OP', of=['list_type', 'tuple_type'])
 def subscript(held, code, tstate, pc, oparg):
     if oparg != SUBSCRIPT:
         return DECLINED
@@ -80,7 +80,7 @@ def subscript(held, code, tstate, pc, oparg):
     return pc + 5
 
 
-@describes('STORE_SUBSCR')
+@describes('STORE_SUBSCR', of=['list_type'])
 @jit.unroll_safe
 def store_subscript(held, code, tstate, pc, oparg):
     index, container = held.peek(1), held.peek(2)
@@ -114,7 +114,7 @@ def unpack_sequence(held, code, tstate, pc, oparg):
     return pc + 1
 
 
-@describes('COMPARE_OP')
+@describes('COMPARE_OP', of=['text_type'])
 def compare_texts(held, code, tstate, pc, oparg):
     right, left = held.peek(1), held.peek(2)
     if oparg >> 5 != EQUAL and oparg >> 5 != NOT_EQUAL or not isinstance(left, Ref) or not isinstance(right, Ref):

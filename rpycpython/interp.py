@@ -3,18 +3,23 @@ from rpython.rlib.directentry import inlined_or, starts_from_words
 from rpython.rlib.unroll import unrolling_iterable
 from rpython.tool.ansi_print import AnsiLogger
 
-from rpycpython.check import check
+from rpycpython.check import check, report
 from rpycpython.described import (argument_binding, builtin_functions, c_functions, control_flow, data_structures, function_calls, implicit_calls,
                                   iteration_protocol, member_lookup, name_resolution, primitive_operations, variable_access, generators, c_slots)
+from rpycpython.described.builtin_functions import kind_of
 from rpycpython.groups import DECLINED, LEFT, RETURNED, numbers, shortcuts
 from rpycpython.held import Fresh, HOLDS_VALUES, Ref
 from rpycpython.host import EXTENDED_ARG, bodies, opcodes, returned, unwind
+from rpycpython.numbers import layout as objects
 from rpycpython.options import options
+from rpycpython.raw import fixed, load_fixed
 
 unrolled_bodies = unrolling_iterable(bodies)
 unrolled_shortcuts = unrolling_iterable(shortcuts)
+unrolled_subjects = unrolling_iterable([(numbers[name], place) for name, place in [
+    ('BINARY_OP', 2), ('STORE_SUBSCR', 2), ('COMPARE_OP', 2), ('FOR_ITER', 2), ('CONTAINS_OP', 1), ('GET_ITER', 1)]])
 CHECK = options.check
-missing = [name for name, number in opcodes if number != EXTENDED_ARG and number not in dict(shortcuts)]
+missing = [name for name, number in opcodes if number != EXTENDED_ARG and number not in [served for served, _, _ in shortcuts]]
 AnsiLogger('guest')('without a description: ' + ' '.join(missing))
 names = dict([(number, name) for name, number in opcodes])
 LEAVES_BETWEEN_TURNS = numbers['JUMP_BACKWARD_NO_INTERRUPT']
@@ -39,11 +44,33 @@ def run_body(op, frame, tstate, next_instr, oparg):
     raise ValueError
 
 
-def run_shortcut(op, held, code, tstate, pc, oparg):
-    for number, shortcut in unrolled_shortcuts:
+def kind_at(held, n):
+    value = held.peek(n)
+    if isinstance(value, Ref) and value.content is None:
+        return fixed(load_fixed(value.word & ~3, objects['TYPE']))
+    return kind_of(value)
+
+
+def kind_of_subject(op, held, oparg):
+    if op == numbers['CALL']:
+        return kind_at(held, oparg + 2)
+    for number, place in unrolled_subjects:
         if op == number:
+            return kind_at(held, place)
+    return 0
+
+
+def run_shortcut(op, held, code, tstate, pc, oparg):
+    kind = kind_of_subject(op, held, oparg)
+    for number, shortcut, serves in unrolled_shortcuts:
+        if op == number:
+            skipped = kind != 0 and not serves(kind)
+            if skipped and not CHECK:
+                continue
             target = shortcut(held, code, tstate, pc, oparg)
             if target != DECLINED:
+                if skipped:
+                    report(op, 1)
                 return target
     return DECLINED
 

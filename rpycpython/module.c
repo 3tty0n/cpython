@@ -1271,10 +1271,11 @@ guest_order(long values, long index)
 }
 
 void
-guest_report(long op)
+guest_report(long op, long skipped)
 {
     violations++;
-    fprintf(stderr, "check: a declined shortcut changed something: %s in %s\n", _PyOpcode_OpName[op],
+    fprintf(stderr, "check: %s: %s in %s\n",
+            skipped ? "a shortcut serves a type that it does not state" : "a declined shortcut changed something", _PyOpcode_OpName[op],
             PyUnicode_AsUTF8(_PyFrame_GetCode(_PyThreadState_GET()->current_frame)->co_qualname));
 }
 
