@@ -3,17 +3,18 @@ from rpython.rlib.hostlookups import LookupDomain
 from rpython.rtyper.lltypesystem import lltype
 
 from rpycpython.border import close, show_line
-from rpycpython.described.builtin_functions import kind_of
+from rpycpython.described.builtin_functions import character, kind_of
 from rpycpython.described.c_functions import MOST, Plain, accepts, fail, invoke, perform
+from rpycpython.described.iteration_protocol import layout as counters
 from rpycpython.described.primitive_operations import ADD, INPLACE, SUBSCRIPT
 from rpycpython.groups import DECLINED, group, numbers
 from rpycpython.held import EMPTY, Ref
 from rpycpython.numbers import known, layout as objects, leaf, retain_counted
 from rpycpython.raw import fixed, load, load_int
 
-SET_ITEM, SLICE, INVERT, NEGATIVE, NEW = range(SUBSCRIPT + 1, SUBSCRIPT + 6)
+SET_ITEM, SLICE, INVERT, NEGATIVE, NEW, ITER, NEXT = range(SUBSCRIPT + 1, SUBSCRIPT + 8)
 plain_slot = leaf('plain_slot', [lltype.Signed] * 2)
-subscripts, arithmetic, constructors = [group(name) for name in ['c_subscripts', 'c_numbers', 'c_types']]
+subscripts, arithmetic, constructors, iterators = [group(name) for name in ['c_subscripts', 'c_numbers', 'c_types', 'c_iterators']]
 
 
 def ask_slot(kind, tag, which):
@@ -88,3 +89,35 @@ def call_type(held, code, tstate, pc, oparg):
     if load(kind, objects['TYPE']) != known.type_type:
         return DECLINED
     return perform(held, code, pc, slot_of(kind, NEW), kind, oparg, oparg + 2, pc + 3)
+
+
+@iterators('GET_ITER')
+def get_iter(held, code, tstate, pc, oparg):
+    if kind_of(held.peek(1)) == known.text_type:
+        held.push(Ref(counters['COUNTER']))
+        return pc + 1
+    target = call_slot(held, code, pc, ITER, 0, pc + 1)
+    if target == pc + 1:
+        held.push(Ref(EMPTY))
+    return target
+
+
+@iterators('FOR_ITER')
+def for_iter(held, code, tstate, pc, oparg):
+    counter, iterator = held.peek(1), held.peek(2)
+    if not isinstance(counter, Ref) or not isinstance(iterator, Ref):
+        return DECLINED
+    address, kind = iterator.word & ~3, kind_of(iterator)
+    if counter.word & 3 == counters['COUNTER']:
+        found = character(address, counter.word >> counters['SHIFT']) if kind == known.text_type else 0
+        if found == 0:
+            return DECLINED
+        held.put(1, Ref(counter.word + (1 << counters['SHIFT'])))
+        held.push(Ref(found | 1))
+        return pc + 1
+    plain = slot_of(kind, NEXT)
+    found = invoke(held, plain, address, []) if accepts(held, plain, []) else 0
+    if found == 0:
+        return DECLINED
+    held.push(Ref(found))
+    return pc + 1
