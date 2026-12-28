@@ -4,16 +4,16 @@ from rpython.rtyper.lltypesystem import lltype
 
 from rpycpython.border import close, show_line
 from rpycpython.described.builtin_functions import kind_of
-from rpycpython.described.c_functions import Plain, accepts, fail, invoke, perform
+from rpycpython.described.c_functions import MOST, Plain, accepts, fail, invoke, perform
 from rpycpython.described.primitive_operations import ADD, INPLACE, SUBSCRIPT
 from rpycpython.groups import DECLINED, group, numbers
-from rpycpython.held import Ref
+from rpycpython.held import EMPTY, Ref
 from rpycpython.numbers import known, layout as objects, leaf, retain_counted
-from rpycpython.raw import fixed, load_int
+from rpycpython.raw import fixed, load, load_int
 
-SET_ITEM, SLICE, INVERT, NEGATIVE = range(SUBSCRIPT + 1, SUBSCRIPT + 5)
+SET_ITEM, SLICE, INVERT, NEGATIVE, NEW = range(SUBSCRIPT + 1, SUBSCRIPT + 6)
 plain_slot = leaf('plain_slot', [lltype.Signed] * 2)
-subscripts, arithmetic = [group(name) for name in ['c_subscripts', 'c_numbers']]
+subscripts, arithmetic, constructors = [group(name) for name in ['c_subscripts', 'c_numbers', 'c_types']]
 
 
 def ask_slot(kind, tag, which):
@@ -77,3 +77,14 @@ def invert(held, code, tstate, pc, oparg):
 @arithmetic('UNARY_NEGATIVE')
 def negative(held, code, tstate, pc, oparg):
     return call_slot(held, code, pc, NEGATIVE, 0, pc)
+
+
+@constructors('CALL')
+def call_type(held, code, tstate, pc, oparg):
+    function, receiver = held.peek(oparg + 2), held.peek(oparg + 1)
+    if oparg > MOST or not isinstance(function, Ref) or not isinstance(receiver, Ref) or receiver.word != EMPTY:
+        return DECLINED
+    kind = function.word & ~3
+    if load(kind, objects['TYPE']) != known.type_type:
+        return DECLINED
+    return perform(held, code, pc, slot_of(kind, NEW), kind, oparg, oparg + 2, pc + 3)
