@@ -5,14 +5,15 @@ from rpython.rtyper.lltypesystem import lltype
 from rpycpython.border import close, show_line
 from rpycpython.described.builtin_functions import kind_of
 from rpycpython.described.c_functions import Plain, accepts, fail, invoke, perform
-from rpycpython.described.primitive_operations import SUBSCRIPT
-from rpycpython.groups import DECLINED, group
-from rpycpython.numbers import layout as objects, leaf, retain_counted
+from rpycpython.described.primitive_operations import ADD, INPLACE, SUBSCRIPT
+from rpycpython.groups import DECLINED, group, numbers
+from rpycpython.held import Ref
+from rpycpython.numbers import known, layout as objects, leaf, retain_counted
 from rpycpython.raw import fixed, load_int
 
-SET_ITEM, SLICE = range(SUBSCRIPT + 1, SUBSCRIPT + 3)
+SET_ITEM, SLICE, INVERT, NEGATIVE = range(SUBSCRIPT + 1, SUBSCRIPT + 5)
 plain_slot = leaf('plain_slot', [lltype.Signed] * 2)
-subscripts = group('c_subscripts')
+subscripts, arithmetic = [group(name) for name in ['c_subscripts', 'c_numbers']]
 
 
 def ask_slot(kind, tag, which):
@@ -54,3 +55,25 @@ def store_subscript(held, code, tstate, pc, oparg):
     for value in [held.pop() for _ in range(3)]:
         close(held, code, pc, value)
     return pc + 1
+
+
+def grows_local(held, code, pc):
+    left = held.peek(2)
+    return code.opcode(pc) == numbers['STORE_FAST'] and isinstance(left, Ref) and held.local_word(code.oparg(pc)) & ~3 == left.word & ~3
+
+
+@arithmetic('BINARY_OP')
+def binary_op(held, code, tstate, pc, oparg):
+    if oparg == SUBSCRIPT or oparg % INPLACE == ADD and kind_of(held.peek(2)) == known.text_type and grows_local(held, code, pc + 5):
+        return DECLINED
+    return call_slot(held, code, pc, oparg, 1, pc + 5)
+
+
+@arithmetic('UNARY_INVERT')
+def invert(held, code, tstate, pc, oparg):
+    return call_slot(held, code, pc, INVERT, 0, pc)
+
+
+@arithmetic('UNARY_NEGATIVE')
+def negative(held, code, tstate, pc, oparg):
+    return call_slot(held, code, pc, NEGATIVE, 0, pc)
