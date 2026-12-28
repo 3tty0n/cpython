@@ -58,6 +58,28 @@ def nested(rounds, rows):
     return got
 
 
+def ranges(rounds, limits):
+    out = 0
+    for _ in range(rounds):
+        for i in range(*limits):
+            out ^= i + _
+    return out
+
+
+def kept_range(rounds, numbers):
+    out = 0
+    for _ in range(rounds):
+        for i in numbers:
+            out ^= i + _
+    return out
+
+
+def pairs_of(rounds, numbers):
+    for _ in range(rounds):
+        out = [(a, b) for a in numbers for b in numbers]
+    return out
+
+
 class LoopsTest(unittest.TestCase):
     def check(self, function, *args):
         rpycpython.enable(False)
@@ -81,6 +103,23 @@ class LoopsTest(unittest.TestCase):
 
     def test_rows(self):
         self.check(nested, [[], [1, 2], [], (), (3,), []])
+
+    def test_ranges(self):
+        for limits in [(0,), (1,), (3,), (5, 2), (5, 2, -1), (0, 9, 4), (True,), (1 << 62, (1 << 62) + 2), (1 << 70, (1 << 70) + 2),
+                       (-(1 << 63), -(1 << 63) + 2), (0, 1 << 70, 1 << 69)]:
+            self.check(ranges, limits)
+            self.check(kept_range, range(*limits))
+
+    def test_iterators_of_one_range(self):
+        self.check(pairs_of, range(3))
+
+    def test_references_of_a_range(self):
+        limit = 1 << 40
+        kept = range(limit, limit + 2)
+        before = sys.getrefcount(kept), sys.getrefcount(limit)
+        self.check(kept_range, kept)
+        self.check(ranges, (limit, limit + 2))
+        self.assertEqual((sys.getrefcount(kept), sys.getrefcount(limit)), before)
 
     def test_references(self):
         items = []

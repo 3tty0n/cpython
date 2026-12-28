@@ -479,7 +479,8 @@ guest_known_word(long which)
                          (PyObject *)&PyCFunction_Type, functions->len, functions->isinstance,
                          _PyType_Lookup(&PyDict_Type, &_Py_ID(get)), functions->list_append,
                          (PyObject *)_PyFunction_Vectorcall, (PyObject *)&PyGen_Type, (PyObject *)&PyCoro_Type,
-                         PyDict_GetItemString(builtins, "next"), (PyObject *)evaluate, (PyObject *)&home->eval_frame};
+                         PyDict_GetItemString(builtins, "next"), (PyObject *)evaluate, (PyObject *)&home->eval_frame,
+                         (PyObject *)&PyRange_Type};
     return which < 2 || which >= 5 ? (long)known[which] : (long)PyStackRef_FromPyObjectSteal(known[which]).bits;
 }
 
@@ -826,6 +827,12 @@ long
 guest_new_dict(void)
 {
     return made(PyDict_New());
+}
+
+long
+guest_new_range_iterator(long range)
+{
+    return made(PyRange_Type.tp_iter((PyObject *)range));
 }
 
 long

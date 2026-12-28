@@ -1,14 +1,16 @@
+from rpython.rtyper.lltypesystem import lltype
 from rpython.rtyper.tool import rffi_platform
 
-from rpycpython.border import discard
+from rpycpython.border import discard, show_line
 from rpycpython.described.data_structures import is_sequence, items_of, size_of
 from rpycpython.groups import DECLINED, group
-from rpycpython.held import Ref
+from rpycpython.held import EMPTY, Ref
 from rpycpython.host import internals
-from rpycpython.numbers import Int, known, layout as objects, owned
+from rpycpython.numbers import Int, allocation, drop, known, layout as objects, owned
 from rpycpython.raw import load, store
 
 describes = group('iteration_protocol')
+new_range_iterator = allocation('new_range_iterator', [lltype.Signed])
 
 
 class CConfig(object):
@@ -28,9 +30,19 @@ def get_iter(held, code, tstate, pc, oparg):
     iterable = held.peek(1)
     if not isinstance(iterable, Ref):
         return DECLINED
-    if not is_sequence(iterable.word & ~3):
+    address = iterable.word & ~3
+    if is_sequence(address):
+        held.push(Ref(layout['COUNTER']))
+        return pc + 1
+    if load(address, objects['TYPE']) != known.range_object_type:
         return DECLINED
-    held.push(Ref(layout['COUNTER']))
+    show_line(held, code.at(pc))
+    iterator = new_range_iterator(address)
+    if iterator == 0:
+        return DECLINED
+    held.put(1, Ref(iterator))
+    held.push(Ref(EMPTY))
+    drop(iterable.word)
     return pc + 1
 
 
