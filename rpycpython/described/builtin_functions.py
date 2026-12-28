@@ -195,20 +195,22 @@ def list_append(held, code, tstate, pc, oparg):
     return pc
 
 
-@describes('CALL')
 @jit.unroll_safe
-def call_builtin(held, code, tstate, pc, oparg):
-    function, receiver = held.peek(oparg + 2), held.peek(oparg + 1)
-    if not isinstance(function, Ref) or not isinstance(receiver, Ref):
-        return DECLINED
-    result, moved = called(held, function.word & ~3, receiver, oparg)
-    if result is None:
-        return DECLINED
+def finish_call(held, code, pc, oparg, result, moved):
     values = [held.pop() for _ in range(oparg + 2)]
     held.push(result)
     for i in range(moved, len(values)):
         close(held, code, pc, values[i])
     return pc + 3
+
+
+@describes('CALL')
+def call_builtin(held, code, tstate, pc, oparg):
+    function, receiver = held.peek(oparg + 2), held.peek(oparg + 1)
+    if not isinstance(function, Ref) or not isinstance(receiver, Ref):
+        return DECLINED
+    result, moved = called(held, function.word & ~3, receiver, oparg)
+    return DECLINED if result is None else finish_call(held, code, pc, oparg, result, moved)
 
 
 @describes('LIST_APPEND')

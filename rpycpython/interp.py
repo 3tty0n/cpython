@@ -4,7 +4,7 @@ from rpython.rlib.unroll import unrolling_iterable
 from rpython.tool.ansi_print import AnsiLogger
 
 from rpycpython.check import check
-from rpycpython.described import (argument_binding, builtin_functions, control_flow, data_structures, function_calls, implicit_calls,
+from rpycpython.described import (argument_binding, builtin_functions, c_functions, control_flow, data_structures, function_calls, implicit_calls,
                                   iteration_protocol, member_lookup, name_resolution, primitive_operations, variable_access, generators)
 from rpycpython.groups import DECLINED, LEFT, RETURNED, numbers, shortcuts
 from rpycpython.held import Fresh, HOLDS_VALUES, Ref

@@ -480,7 +480,7 @@ guest_known_word(long which)
                          _PyType_Lookup(&PyDict_Type, &_Py_ID(get)), functions->list_append,
                          (PyObject *)_PyFunction_Vectorcall, (PyObject *)&PyGen_Type, (PyObject *)&PyCoro_Type,
                          PyDict_GetItemString(builtins, "next"), (PyObject *)evaluate, (PyObject *)&home->eval_frame,
-                         (PyObject *)&PyRange_Type};
+                         (PyObject *)&PyRange_Type, (PyObject *)&PyModule_Type, (PyObject *)&PyMethodDescr_Type};
     return which < 2 || which >= 5 ? (long)known[which] : (long)PyStackRef_FromPyObjectSteal(known[which]).bits;
 }
 
@@ -793,6 +793,103 @@ long
 guest_new_generator(long function)
 {
     return _PyThreadState_GET()->coroutine_origin_tracking_depth ? 0 : made(_Py_MakeCoro((PyFunctionObject *)function));
+}
+
+enum {ANYTHING = 1};
+static const struct {const char *owner, *names; PyTypeObject *takes, *or_takes;} plain_functions[] = {
+    {"str", "replace find rfind index rindex count startswith endswith strip lstrip rstrip removeprefix removesuffix partition rpartition "
+            "split rsplit lower upper casefold isspace isprintable isalnum isalpha isdigit isidentifier", &PyUnicode_Type},
+    {"str", "join", &PyList_Type, &PyTuple_Type},
+    {"list", "append", (PyTypeObject *)ANYTHING},
+    {"list", "pop", &PyLong_Type},
+    {"list", "extend", &PyList_Type, &PyTuple_Type},
+    {"dict", "keys values items", (PyTypeObject *)ANYTHING},
+    {"collections.deque", "pop popleft", (PyTypeObject *)ANYTHING},
+    {"_io.BytesIO", "read tell", &PyLong_Type},
+    {"_io.BytesIO", "write", &PyBytes_Type},
+    {"re.Match", "start end span", &PyLong_Type},
+    {"math", "acos acosh asin asinh atan atan2 atanh cbrt ceil copysign cos cosh degrees exp fabs floor fmod hypot isfinite isinf isnan log log10 "
+             "log1p log2 pow radians sin sinh sqrt tan tanh", &PyFloat_Type},
+    {"builtins", "abs", &PyFloat_Type, &PyLong_Type},
+    {"builtins", "ord", &PyUnicode_Type, &PyBytes_Type},
+    {"builtins", "callable", (PyTypeObject *)ANYTHING},
+    {"posix", "fspath getpid", &PyUnicode_Type},
+    {"time", "time_ns", (PyTypeObject *)ANYTHING},
+    {"_thread", "get_ident", (PyTypeObject *)ANYTHING},
+};
+
+static const char *
+owner_of(PyMethodDef *definition, PyObject *owner)
+{
+    if (PyModule_Check(owner)) {
+        PyModuleDef *module = _PyModule_GetDefOrNull(owner);
+        for (PyMethodDef *each = module == NULL ? NULL : module->m_methods; each != NULL && each->ml_name != NULL; each++) {
+            if (each == definition) {
+                return module->m_name;
+            }
+        }
+        return NULL;
+    }
+    PyTypeObject *type = (PyTypeObject *)owner;
+    PyObject *name = PyUnicode_InternFromString(definition->ml_name);
+    PyObject *found = name == NULL ? NULL : look_up(type, name);
+    Py_XDECREF(name);
+    return found != NULL && Py_IS_TYPE(found, &PyMethodDescr_Type) && ((PyMethodDescrObject *)found)->d_method == definition &&
+        PyDescr_TYPE(found) == type && _PyType_HasFeature(type, Py_TPFLAGS_IMMUTABLETYPE) ? type->tp_name : NULL;
+}
+
+static int
+is_among(const char *names, const char *name)
+{
+    size_t length = strlen(name);
+    for (const char *at = strstr(names, name); at != NULL; at = strstr(at + 1, name)) {
+        if ((at == names || at[-1] == ' ') && (at[length] == ' ' || at[length] == 0)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+enum {NOT_PLAIN, TAKES_ONE, TAKES_MANY, TAKES_NAMES};
+
+long
+guest_plain_function(long word, long owner, long given)
+{
+    static struct {long kind, takes, or_takes;} answer;
+    PyMethodDef *definition = (PyMethodDef *)word;
+    int flags = definition->ml_flags & ~(METH_STATIC | METH_COEXIST);
+    int kind = flags == (given ? METH_O : METH_NOARGS) && given < 2 ? TAKES_ONE : flags == METH_FASTCALL ? TAKES_MANY :
+        flags == (METH_FASTCALL | METH_KEYWORDS) ? TAKES_NAMES : NOT_PLAIN;
+    const char *name = kind == NOT_PLAIN ? NULL : owner_of(definition, (PyObject *)owner);
+    answer.kind = NOT_PLAIN;
+    for (size_t i = 0; name != NULL && i < Py_ARRAY_LENGTH(plain_functions); i++) {
+        if (strcmp(plain_functions[i].owner, name) == 0 && is_among(plain_functions[i].names, definition->ml_name)) {
+            answer.kind = kind;
+            answer.takes = (long)plain_functions[i].takes;
+            answer.or_takes = (long)plain_functions[i].or_takes;
+        }
+    }
+    return (long)&answer;
+}
+
+static long
+as_word(PyObject *result)
+{
+    return result == NULL ? 0 : (long)PyStackRef_FromPyObjectSteal(result).bits;
+}
+
+long
+guest_call_with_one(long function, long receiver, long argument)
+{
+    return as_word(((PyCFunction)function)((PyObject *)receiver, (PyObject *)argument));
+}
+
+long
+guest_call_with_many(long function, long takes_names, long receiver, long n, long a, long b, long c)
+{
+    PyObject *arguments[] = {(PyObject *)a, (PyObject *)b, (PyObject *)c}, *self = (PyObject *)receiver;
+    return as_word(takes_names ? ((PyCFunctionFastWithKeywords)function)(self, arguments, n, NULL) :
+                   ((PyCFunctionFast)function)(self, arguments, n));
 }
 
 void

@@ -40,11 +40,11 @@ class Known(object):
                           'text_type?', 'range_type?', 'type_type?', 'method_type?', 'tracing?', 'dict_type?', 'set_type?', 'bytes_type?',
                           'frozenset_type?', 'builtin_type?', 'len?', 'isinstance?', 'dict_get?', 'list_append?', 'vectorcall?',
                           'generator_type?', 'coroutine_type?', 'next?', 'evaluator?', 'evaluator_place?',
-                          'range_object_type?']
+                          'range_object_type?', 'module_type?', 'descriptor_type?']
     int_type = float_type = true = false = none = 0
     function_type = list_type = tuple_type = text_type = range_type = type_type = method_type = tracing = 0
     dict_type = set_type = bytes_type = frozenset_type = builtin_type = len = isinstance = dict_get = list_append = vectorcall = 0
-    generator_type = coroutine_type = next = evaluator = evaluator_place = range_object_type = 0
+    generator_type = coroutine_type = next = evaluator = evaluator_place = range_object_type = module_type = descriptor_type = 0
 
     def fill(self):
         if self.true != 0:
@@ -60,6 +60,7 @@ class Known(object):
         self.vectorcall = known_word(22)
         self.generator_type, self.coroutine_type, self.next = known_word(23), known_word(24), known_word(25)
         self.evaluator, self.evaluator_place, self.range_object_type = known_word(26), known_word(27), known_word(28)
+        self.module_type, self.descriptor_type = known_word(29), known_word(30)
 
 
 known = Known()

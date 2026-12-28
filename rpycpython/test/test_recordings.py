@@ -113,6 +113,7 @@ STATEMENTS = {
     'gen_both': 'g = count(6); s = 0\n            for a in g: s = (a, sum(b for b in (next(g, 0), a)))',
     'gen_expression': 's = 0\n            for a in (b + i for b in items if b > 1): s = a', 'gen_kept': 'g = count(3); s = (sum(g), sum(g), g.gi_frame)',
     'loops_over_nothing': 's = l = []\n            for a in l: s = a\n            l.append(x)\n            for a in l: s = (s, a)',
+    'plain_functions': 'l = [i]; l.extend(items); k = abs(i - 0.5); s = (text.replace("t", "u"), text.find("x"), "-".join([text, text]), l.pop(), l.pop(0), abs(x), k)',
     'chain': 's = 0 < i < 5', 'look': 's = look()', 'raises': 'raise Stop'}
 LOOPS = '''
 def step(i):
