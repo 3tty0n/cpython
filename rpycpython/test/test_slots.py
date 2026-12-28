@@ -86,9 +86,14 @@ def changing(items):
 
 
 def resized(items):
-    items = set(items)
-    for i in items:
-        items.add(-1 - i)
+    items, seen = set(items), 0
+    try:
+        for i in items:
+            seen += 1
+            items.add(-1 - i)
+    except RuntimeError as error:
+        return seen, str(error)
+    return seen
 
 
 def in_place(a, b):
@@ -133,24 +138,27 @@ CALLS = {
 }
 
 
+LOOKED_AT = """
 def looked_at(rounds):
     del LOG[:]
     looking = Looking()
     a, b = 0.5, 1
-    doubles, text = array.array('d', [0.0, 0.0]), 'abc'
+    doubles, text = array('d', [0.0, 0.0]), 'abc'
     for i in range(rounds):
+        x = looking if i %% 5 == 0 else %s
         a += 1.5
         b += i
-        x = looking if i % 5 == 0 else 1
-        doubles[x]
-        text[x:]
-        [0] * x
-        range(x)
-        y = looking if i % 7 == 0 else 2.5
-        doubles[0] = y
-        float(y)
-        list(looking if i % 11 == 0 else (1,))
+        %s
     return a, b, len(LOG), LOG[-20:], list(doubles)
+"""
+
+
+def looks():
+    for usual, statement in [(1, 'doubles[x]'), (1, 'text[x:]'), (1, 'text[:x]'), (1, '[0] * x'), (1, 'range(x)'), (1, 'range(0, x)'), (2.5, 'doubles[0] = x'), (1, 'doubles[x] = 1.0'),
+                             (2.5, 'float(x)'), ((1,), 'list(x)'), ((1,), 'tuple(x)'), ((1,), 'enumerate(x)')]:
+        scope = {'LOG': LOG, 'Looking': Looking, 'array': array.array}
+        exec(LOOKED_AT % (usual, statement), scope)
+        yield statement, scope['looked_at']
 
 
 def dying(rounds):
@@ -228,7 +236,9 @@ class SlotsTest(unittest.TestCase):
                     self.assertEqual(many(rounds, call, chosen), wanted)
 
     def test_python_code_below_sees_the_frame(self):
-        self.check(looked_at)
+        for statement, function in looks():
+            with self.subTest(statement):
+                self.check(function)
 
     def test_order_of_death(self):
         self.check(dying)
