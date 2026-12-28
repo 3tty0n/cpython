@@ -864,7 +864,7 @@ guest_dispose(long word)
     Py_DECREF((PyObject *)word);
 }
 
-enum {OTHER, FIELD, SLOT, METHOD, ATTRIBUTE, PROPERTY};
+enum {OTHER, FIELD, SLOT, METHOD, ATTRIBUTE, PROPERTY, CLASS};
 typedef struct Member {
     long kind, offset, values, word, keys, settable;
 } Member;
@@ -874,8 +874,17 @@ member_of(PyTypeObject *type, PyObject *name)
 {
     Member member = {.kind = OTHER, .settable = type->tp_setattro == PyObject_GenericSetAttr};
     PyObject *found = look_up(type, name);
-    if (type->tp_getattro != PyObject_GenericGetAttr ||
-        (found != NULL && !_PyType_HasFeature(Py_TYPE(found), Py_TPFLAGS_IMMUTABLETYPE))) {
+    if (found != NULL && !_PyType_HasFeature(Py_TYPE(found), Py_TPFLAGS_IMMUTABLETYPE)) {
+        return member;
+    }
+    if (_PyType_HasFeature(type, Py_TPFLAGS_TYPE_SUBCLASS)) {
+        if (type->tp_getattro == PyType_Type.tp_getattro &&
+            (found == NULL || Py_TYPE(found)->tp_descr_set == NULL)) {
+            member.kind = CLASS;
+        }
+        return member;
+    }
+    if (type->tp_getattro != PyObject_GenericGetAttr) {
         return member;
     }
     if (found != NULL && Py_TYPE(found)->tp_descr_set != NULL) {
@@ -923,6 +932,26 @@ guest_member(long type, long name)
 {
     static Member member;
     member = member_of((PyTypeObject *)type, (PyObject *)name);
+    return (long)&member;
+}
+
+long
+guest_class_member(long type, long name)
+{
+    static Member member;
+    PyTypeObject *cls = (PyTypeObject *)type;
+    PyObject *found = look_up(cls, (PyObject *)name);
+    member = (Member){.kind = OTHER};
+    if (found != NULL) {
+        PyTypeObject *kind = Py_TYPE(found);
+        if (kind->tp_descr_set == NULL &&
+            (_PyType_HasFeature(kind, Py_TPFLAGS_IMMUTABLETYPE) ?
+             kind->tp_descr_get == NULL || _PyType_HasFeature(kind, Py_TPFLAGS_METHOD_DESCRIPTOR) :
+             kind == cls && kind->tp_descr_get == NULL)) {
+            member.kind = ATTRIBUTE;
+            member.word = (long)found;
+        }
+    }
     return (long)&member;
 }
 

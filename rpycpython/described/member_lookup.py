@@ -13,10 +13,11 @@ from rpycpython.numbers import layout as objects, leaf, owned, retain_counted
 from rpycpython.raw import fixed, load, load_int, store
 
 describes = group('member_lookup')
-OTHER, FIELD, SLOT, METHOD, ATTRIBUTE, PROPERTY = range(6)
+OTHER, FIELD, SLOT, METHOD, ATTRIBUTE, PROPERTY, CLASS = range(7)
 ALWAYS_TRUE, BY_IDENTITY = 1, 2
 host_protocols = leaf('protocols', [lltype.Signed])
 host_member = functions('guest_member', [lltype.Signed] * 2, lltype.Signed, raises=False)
+host_class_member = functions('guest_class_member', [lltype.Signed] * 2, lltype.Signed, raises=False)
 keys_version = leaf('keys_version', [lltype.Signed])
 order = leaf('order', [lltype.Signed] * 2, lltype.Void)
 
@@ -47,7 +48,12 @@ def ask_member(kind, tag, name, version):
     return Member(host_member(kind, name))
 
 
+def ask_class_member(kind, tag, name, version):
+    return Member(host_class_member(kind, name))
+
+
 members = LookupDomain(retain_counted).table('member', ask_member, lambda kind, tag, name, version: (), [2])
+class_members = LookupDomain(retain_counted).table('class_member', ask_class_member, lambda kind, tag, name, version: (), [2])
 
 
 def ask_protocols(kind, tag):
@@ -98,7 +104,13 @@ def member_of(address, name):
     if tag == 0:
         return None
     member = members.find(kind, tag, name, 0)
-    if member.keys != 0:
+    if member.kind == CLASS:
+        cls = fixed(address)
+        version = fixed(load_int(cls, objects['VERSION'])) if cls != 0 else 0
+        if version == 0:
+            return None
+        member = class_members.find(cls, tag, name, version)
+    elif member.keys != 0:
         version = load_int(member.keys, 0)
         version = fixed(version if version != 0 else keys_version(member.keys))
         if version == 0:
