@@ -27,6 +27,16 @@ def count(rounds, make):
     return seen
 
 
+def in_turn(rounds, kinds):
+    out = 0
+    for i in range(rounds):
+        for item in kinds[i % len(kinds)]:
+            out += 1
+        else:
+            out ^= i
+    return out
+
+
 def growing(rounds):
     out = 0
     for _ in range(rounds):
@@ -95,7 +105,7 @@ class LoopsTest(unittest.TestCase):
 
     def test_a_place_with_many_kinds(self):
         kinds = [[], (), [1], '', 'ab', {}, {1: 2}, (3, 4), b'x', [], range(2), Sevens(), Sevens([1])]
-        self.check(count, lambda turn=iter(kinds * 100000): next(turn))
+        self.check(in_turn, kinds)
 
     def test_changes_in_the_loop(self):
         self.check(growing)
