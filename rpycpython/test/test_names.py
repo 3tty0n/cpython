@@ -282,13 +282,12 @@ def result():
 UNSPECIALISED = OBJECT + '''
 class Crowded(types.ModuleType): pass
 def looped(m):
-    def run():
-        for i in range(6000): out = m.value
-        return out
-    return run
+    scope = {'m': m}
+    exec('def run():\\n for i in range(6000): out = m.value\\n return out', scope)
+    return scope['run']
 def result():
     m = Crowded('m')
-    for i in range(70000): m.__dict__['name%d' % i] = i
+    m.__dict__.update(('name%d' % i, i) for i in range(70000))
     m.value = 1
     Crowded.value = property(lambda self: 'property')
     out = [looped(m)()]
