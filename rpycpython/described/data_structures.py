@@ -34,6 +34,11 @@ def size_of(address):
     return load(address, layout['SIZE'])
 
 
+def is_sequence(address):
+    kind = load(address, objects['TYPE'])
+    return kind == known.list_type or kind == known.tuple_type
+
+
 def items_of(address):
     kind = load(address, objects['TYPE'])
     if kind == known.list_type:

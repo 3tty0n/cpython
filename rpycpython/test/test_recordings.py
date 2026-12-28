@@ -112,6 +112,7 @@ STATEMENTS = {
     'gen_send': 'g = takes(i); next(g); s = (g.send(x), next(g), g.gi_running, g.gi_suspended)', 'gen_throw': 'g = takes(i); next(g); s = tail(lambda: g.throw(Stop))',
     'gen_both': 'g = count(6); s = 0\n            for a in g: s = (a, sum(b for b in (next(g, 0), a)))',
     'gen_expression': 's = 0\n            for a in (b + i for b in items if b > 1): s = a', 'gen_kept': 'g = count(3); s = (sum(g), sum(g), g.gi_frame)',
+    'loops_over_nothing': 's = l = []\n            for a in l: s = a\n            l.append(x)\n            for a in l: s = (s, a)',
     'chain': 's = 0 < i < 5', 'look': 's = look()', 'raises': 'raise Stop'}
 LOOPS = '''
 def step(i):

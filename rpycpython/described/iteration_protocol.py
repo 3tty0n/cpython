@@ -1,7 +1,7 @@
 from rpython.rtyper.tool import rffi_platform
 
 from rpycpython.border import discard
-from rpycpython.described.data_structures import items_of, size_of
+from rpycpython.described.data_structures import is_sequence, items_of, size_of
 from rpycpython.groups import DECLINED, group
 from rpycpython.held import Ref
 from rpycpython.host import internals
@@ -28,8 +28,7 @@ def get_iter(held, code, tstate, pc, oparg):
     iterable = held.peek(1)
     if not isinstance(iterable, Ref):
         return DECLINED
-    kind = load(iterable.word & ~3, objects['TYPE'])
-    if kind != known.list_type and kind != known.tuple_type:
+    if not is_sequence(iterable.word & ~3):
         return DECLINED
     held.push(Ref(layout['COUNTER']))
     return pc + 1
@@ -42,14 +41,13 @@ def for_iter(held, code, tstate, pc, oparg):
         return DECLINED
     address = iterator.word & ~3
     if counter.word & 3 == layout['COUNTER']:
-        items = items_of(address)
-        if items == 0:
+        if not is_sequence(address):
             return DECLINED
         i = counter.word >> layout['SHIFT']
         if i >= size_of(address):
             return pc + 2 + oparg
         held.put(1, Ref(counter.word + (1 << layout['SHIFT'])))
-        held.push(Ref(owned(load(items, i) | 1)))
+        held.push(Ref(owned(load(items_of(address), i) | 1)))
         return pc + 1
     if load(address, objects['TYPE']) != known.range_type:
         return DECLINED
