@@ -735,13 +735,19 @@ guest_is_kind(long kind, long wanted)
     return DIFFERENT;
 }
 
+static int
+compares_by_identity(PyTypeObject *type)
+{
+    return type->tp_richcompare == PyBaseObject_Type.tp_richcompare || type->tp_richcompare == Py_TYPE(Py_None)->tp_richcompare;
+}
+
 long
 guest_protocols(long word)
 {
     PyTypeObject *type = (PyTypeObject *)word;
     int has_truth = type->tp_as_number && type->tp_as_number->nb_bool || type->tp_as_mapping && type->tp_as_mapping->mp_length ||
         type->tp_as_sequence && type->tp_as_sequence->sq_length;
-    return !has_truth | (type->tp_richcompare == PyBaseObject_Type.tp_richcompare) << 1;
+    return !has_truth | compares_by_identity(type) << 1;
 }
 
 long
