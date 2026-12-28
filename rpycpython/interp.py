@@ -5,7 +5,7 @@ from rpython.tool.ansi_print import AnsiLogger
 
 from rpycpython.check import check
 from rpycpython.described import (argument_binding, builtin_functions, c_functions, control_flow, data_structures, function_calls, implicit_calls,
-                                  iteration_protocol, member_lookup, name_resolution, primitive_operations, variable_access, generators)
+                                  iteration_protocol, member_lookup, name_resolution, primitive_operations, variable_access, generators, c_slots)
 from rpycpython.groups import DECLINED, LEFT, RETURNED, numbers, shortcuts
 from rpycpython.held import Fresh, HOLDS_VALUES, Ref
 from rpycpython.host import EXTENDED_ARG, bodies, opcodes, returned, unwind
