@@ -801,10 +801,10 @@ guest_new_generator(long function)
     return _PyThreadState_GET()->coroutine_origin_tracking_depth ? 0 : made(_Py_MakeCoro((PyFunctionObject *)function));
 }
 
-enum {ANYTHING = 1};
-static const struct {const char *owner, *names; PyTypeObject *takes, *or_takes;} plain_functions[] = {
+enum {NOTHING, ANYTHING, SMALL};
+static const struct {const char *owners, *names; PyTypeObject *takes, *or_takes;} plain_functions[] = {
     {"str", "replace find rfind index rindex count startswith endswith strip lstrip rstrip removeprefix removesuffix partition rpartition "
-            "split rsplit lower upper casefold isspace isprintable isalnum isalpha isdigit isidentifier", &PyUnicode_Type},
+            "split rsplit lower upper casefold isspace isprintable isalnum isalpha isdigit isidentifier", &PyUnicode_Type, &PyLong_Type},
     {"str", "join", &PyList_Type, &PyTuple_Type},
     {"list", "append", (PyTypeObject *)ANYTHING},
     {"list", "pop", &PyLong_Type},
@@ -818,10 +818,30 @@ static const struct {const char *owner, *names; PyTypeObject *takes, *or_takes;}
              "log1p log2 pow radians sin sinh sqrt tan tanh", &PyFloat_Type},
     {"builtins", "abs", &PyFloat_Type, &PyLong_Type},
     {"builtins", "ord", &PyUnicode_Type, &PyBytes_Type},
+    {"builtins", "len", &PyRange_Type},
     {"builtins", "callable", (PyTypeObject *)ANYTHING},
     {"posix", "fspath getpid", &PyUnicode_Type},
     {"time", "time_ns", (PyTypeObject *)ANYTHING},
     {"_thread", "get_ident", (PyTypeObject *)ANYTHING},
+    {"array.array bytes", "__getitem__", &PyLong_Type},
+    {"array.array", "__setitem__", &PyFloat_Type, &PyLong_Type},
+    {"str bytes list tuple", "[:]", &PyLong_Type, &_PyNone_Type},
+    {"int", "__add__ __sub__ __and__ __or__ __xor__ __lshift__ __rshift__ __invert__ __neg__", &PyLong_Type},
+    {"bool", "__and__ __or__ __xor__", &PyBool_Type},
+    {"float", "__floordiv__ __mod__", &PyFloat_Type},
+    {"str", "__add__", &PyUnicode_Type},
+    {"bytes", "__add__", &PyBytes_Type},
+    {"list", "__add__", &PyList_Type},
+    {"tuple", "__add__", &PyTuple_Type},
+    {"str bytes list tuple", "__mul__", &PyLong_Type},
+    {"range", "__new__", (PyTypeObject *)SMALL},
+    {"float", "__new__", &PyFloat_Type, &PyLong_Type},
+    {"int", "__new__", &PyLong_Type, &PyFloat_Type},
+    {"list tuple enumerate reversed", "__new__", &PyList_Type, &PyTuple_Type},
+    {"set dict", "__new__", NOTHING},
+    {"set frozenset dict dict_keys dict_values dict_items list_iterator list_reverseiterator set_iterator enumerate callable_iterator itertools.chain "
+     "itertools.batched", "__iter__", NOTHING},
+    {"list_iterator list_reverseiterator set_iterator", "__next__", NOTHING},
 };
 
 static const char *
@@ -856,26 +876,139 @@ is_among(const char *names, const char *name)
     return 0;
 }
 
-enum {NOT_PLAIN, TAKES_ONE, TAKES_MANY, TAKES_NAMES};
+enum {NOT_PLAIN, TAKES_NONE, TAKES_ONE, TAKES_TWO, TAKES_MANY, TAKES_NAMES};
+typedef struct Plain {
+    long kind, takes, or_takes, function;
+} Plain;
+
+static long
+admit(const char *owner, const char *name, long kind, void *function)
+{
+    static Plain answer;
+    answer.kind = NOT_PLAIN;
+    for (size_t i = 0; owner != NULL && function != NULL && i < Py_ARRAY_LENGTH(plain_functions); i++) {
+        if (is_among(plain_functions[i].owners, owner) && is_among(plain_functions[i].names, name)) {
+            answer = (Plain){kind, (long)plain_functions[i].takes, (long)plain_functions[i].or_takes, (long)function};
+        }
+    }
+    return (long)&answer;
+}
 
 long
 guest_plain_function(long word, long owner, long given)
 {
-    static struct {long kind, takes, or_takes;} answer;
     PyMethodDef *definition = (PyMethodDef *)word;
     int flags = definition->ml_flags & ~(METH_STATIC | METH_COEXIST);
     int kind = flags == (given ? METH_O : METH_NOARGS) && given < 2 ? TAKES_ONE : flags == METH_FASTCALL ? TAKES_MANY :
         flags == (METH_FASTCALL | METH_KEYWORDS) ? TAKES_NAMES : NOT_PLAIN;
-    const char *name = kind == NOT_PLAIN ? NULL : owner_of(definition, (PyObject *)owner);
-    answer.kind = NOT_PLAIN;
-    for (size_t i = 0; name != NULL && i < Py_ARRAY_LENGTH(plain_functions); i++) {
-        if (strcmp(plain_functions[i].owner, name) == 0 && is_among(plain_functions[i].names, definition->ml_name)) {
-            answer.kind = kind;
-            answer.takes = (long)plain_functions[i].takes;
-            answer.or_takes = (long)plain_functions[i].or_takes;
+    return admit(kind == NOT_PLAIN ? NULL : owner_of(definition, (PyObject *)owner), definition->ml_name, kind, definition->ml_meth);
+}
+
+static PyObject *
+set_item(PyObject *container, PyObject *key, PyObject *value)
+{
+    return Py_TYPE(container)->tp_as_mapping->mp_ass_subscript(container, key, value) < 0 ? NULL : Py_None;
+}
+
+static PyObject *
+slice_of(PyObject *container, PyObject *start, PyObject *stop)
+{
+    PyObject *slice = PySlice_New(start, stop, NULL);
+    PyObject *part = slice == NULL ? NULL : Py_TYPE(container)->tp_as_mapping->mp_subscript(container, slice);
+    Py_XDECREF(slice);
+    return part;
+}
+
+static PyObject *
+repeat(PyObject *sequence, PyObject *times)
+{
+    Py_ssize_t n = PyNumber_AsSsize_t(times, PyExc_OverflowError);
+    return n == -1 && PyErr_Occurred() ? NULL : Py_TYPE(sequence)->tp_as_sequence->sq_repeat(sequence, n);
+}
+
+static PyObject *
+next_of_list(PyObject *iterator)
+{
+    _PyListIterObject *it = (_PyListIterObject *)iterator;
+    PyListObject *list = it->it_seq;
+    return list != NULL && it->it_index < Py_SIZE(list) ? Py_NewRef(list->ob_item[it->it_index++]) : NULL;
+}
+
+static PyObject *
+next_of_reversed_list(PyObject *iterator)
+{
+    struct {PyObject_HEAD Py_ssize_t index; PyListObject *list;} *it = (void *)iterator;
+    return it->list != NULL && 0 <= it->index && it->index < Py_SIZE(it->list) ? Py_NewRef(it->list->ob_item[it->index--]) : NULL;
+}
+
+static PyObject *
+next_of_set(PyObject *iterator)
+{
+    struct {PyObject_HEAD PySetObject *set; Py_ssize_t used, place, left;} *it = (void *)iterator;
+    if (it->set == NULL || it->used != it->set->used) {
+        return NULL;
+    }
+    for (Py_ssize_t i = it->place; i <= it->set->mask; i++) {
+        setentry *entry = &it->set->table[i];
+        if (entry->key != NULL && entry->hash != -1) {
+            it->place = i + 1;
+            it->left--;
+            return Py_NewRef(entry->key);
         }
     }
-    return (long)&answer;
+    return NULL;
+}
+
+enum {SET_ITEM = NB_SUBSCR + 1, SLICE, INVERT, NEGATIVE, NEW, ITER, NEXT};
+
+static const struct {const char *name; size_t offset;} number_slots[] = {
+    [NB_ADD] = {"__add__", offsetof(PyNumberMethods, nb_add)}, [NB_SUBTRACT] = {"__sub__", offsetof(PyNumberMethods, nb_subtract)},
+    [NB_MULTIPLY] = {"__mul__", offsetof(PyNumberMethods, nb_multiply)}, [NB_AND] = {"__and__", offsetof(PyNumberMethods, nb_and)},
+    [NB_OR] = {"__or__", offsetof(PyNumberMethods, nb_or)}, [NB_XOR] = {"__xor__", offsetof(PyNumberMethods, nb_xor)},
+    [NB_LSHIFT] = {"__lshift__", offsetof(PyNumberMethods, nb_lshift)}, [NB_RSHIFT] = {"__rshift__", offsetof(PyNumberMethods, nb_rshift)},
+    [NB_FLOOR_DIVIDE] = {"__floordiv__", offsetof(PyNumberMethods, nb_floor_divide)},
+    [NB_REMAINDER] = {"__mod__", offsetof(PyNumberMethods, nb_remainder)},
+    [INVERT] = {"__invert__", offsetof(PyNumberMethods, nb_invert)}, [NEGATIVE] = {"__neg__", offsetof(PyNumberMethods, nb_negative)},
+};
+
+static long
+admit_number(PyTypeObject *type, const char *owner, long which)
+{
+    PySequenceMethods *sequence = type->tp_as_sequence;
+    if (NB_INPLACE_ADD <= which && which < NB_SUBSCR) {
+        which = sequence != NULL && sequence->sq_inplace_concat != NULL ? NB_POWER : which - NB_INPLACE_ADD;
+    }
+    const char *name = number_slots[which].name;
+    void *function = name == NULL || type->tp_as_number == NULL ? NULL : *(void **)((char *)type->tp_as_number + number_slots[which].offset);
+    if (function == NULL && sequence != NULL && (which == NB_ADD || which == NB_MULTIPLY)) {
+        function = which == NB_ADD ? (void *)sequence->sq_concat : (void *)repeat;
+    }
+    return admit(name == NULL ? NULL : owner, name, which > NB_SUBSCR ? TAKES_NONE : TAKES_ONE, function);
+}
+
+long
+guest_plain_slot(long word, long which)
+{
+    PyTypeObject *type = (PyTypeObject *)word;
+    PyMappingMethods *mapping = type->tp_as_mapping;
+    const char *owner = _PyType_HasFeature(type, Py_TPFLAGS_IMMUTABLETYPE) ? type->tp_name : NULL;
+    switch (which) {
+    case NB_SUBSCR:
+        return admit(owner, "__getitem__", TAKES_ONE, mapping == NULL ? NULL : mapping->mp_subscript);
+    case SET_ITEM:
+        return admit(owner, "__setitem__", TAKES_TWO, set_item);
+    case SLICE:
+        return admit(owner, "[:]", TAKES_TWO, type == &PyUnicode_Type ? _PyUnicode_BinarySlice : type == &PyList_Type ? _PyList_BinarySlice :
+                     type == &PyTuple_Type ? _PyTuple_BinarySlice : slice_of);
+    case NEW:
+        return admit(owner, "__new__", TAKES_NAMES, type->tp_vectorcall);
+    case ITER:
+        return admit(owner, "__iter__", TAKES_NONE, type->tp_iter);
+    case NEXT:
+        return admit(owner, "__next__", TAKES_NONE, type == &PyListIter_Type ? next_of_list : type == &PyListRevIter_Type ? next_of_reversed_list :
+                     type == &PySetIter_Type ? next_of_set : NULL);
+    }
+    return admit_number(type, owner, which);
 }
 
 static long
@@ -885,9 +1018,21 @@ as_word(PyObject *result)
 }
 
 long
+guest_call_with_none(long function, long receiver)
+{
+    return as_word(((unaryfunc)function)((PyObject *)receiver));
+}
+
+long
 guest_call_with_one(long function, long receiver, long argument)
 {
     return as_word(((PyCFunction)function)((PyObject *)receiver, (PyObject *)argument));
+}
+
+long
+guest_call_with_two(long function, long receiver, long a, long b)
+{
+    return as_word(((ternaryfunc)function)((PyObject *)receiver, (PyObject *)a, (PyObject *)b));
 }
 
 long

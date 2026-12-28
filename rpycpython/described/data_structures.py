@@ -49,12 +49,12 @@ def items_of(address):
 
 
 def place_of(held, container, index):
-    index = number(held, index)
-    if not isinstance(container, Ref) or not isinstance(index, Int):
+    if not isinstance(container, Ref):
         return 0
     address = container.word & ~3
     items = items_of(address)
-    if items == 0:
+    index = number(held, index) if items != 0 else None
+    if not isinstance(index, Int):
         return 0
     i = index.value
     size = size_of(address)
